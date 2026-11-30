@@ -45,7 +45,7 @@ def main():
         raise RuntimeError("FFmpeg required")
     ytd = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--no-warnings",
            "--socket-timeout", "15", "--retries", "2", "--no-config"]
-    fmt = f"bv[height<={height}][vcodec^=avc1]+ba[acodec^=mp4a]/b[height<={height}]/bv[height<={height}]+ba/b"
+    fmt = f"bv[height<={height}][vcodec^=avc1]/b[height<={height}][vcodec^=avc1]/bv[height<={height}]/b[height<={height}]/bv/b"
     path = urlparse(source).path.lower()
     direct = path.endswith((".mp4", ".webm", ".mov", ".m4v", ".m3u8"))
     live = path.endswith(".m3u8")
@@ -55,8 +55,7 @@ def main():
     vf = f"scale=-2:min({height}\\,ih),fps=25"
     enc = ["-vf", vf, "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
            "-pix_fmt", "yuv420p", "-crf", "24", "-maxrate", "1100k" if height <= 480 else "2300k",
-           "-bufsize", "2200k" if height <= 480 else "4600k", "-c:a", "aac", "-b:a", "96k",
-           "-ac", "2", "-ar", "44100", "-threads", "2"]
+           "-bufsize", "2200k" if height <= 480 else "4600k", "-an", "-threads", "2"]
     if live:
         urls = [source] if direct else run(ytd + ["-f", f"b[height<={height}]/b", "-g", "--", source],
                                            capture=True, timeout=90).splitlines()
@@ -67,7 +66,7 @@ def main():
             if not u.startswith(("https://", "http://")):
                 raise RuntimeError("Unsupported upstream URL")
             args += ["-rw_timeout", "20000000", "-i", u]
-        args += ["-map", "0:v:0", "-map", ("1:a:0?" if len(urls) == 2 else "0:a:0?")] + enc
+        args += ["-map", "0:v:0"] + enc
         run(args + ["-g", "75", "-sc_threshold", "0", "-f", "hls", "-hls_time", "3",
                     "-hls_list_size", "8", "-hls_flags", "delete_segments+temp_file",
                     "-hls_segment_filename", "seg%08d.ts", "index.m3u8"])
@@ -82,7 +81,7 @@ def main():
             raise RuntimeError("Video download unavailable or exceeds cache limit")
         inp = str(candidates[0])
     run([ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-rw_timeout", "20000000",
-         "-i", inp, "-map", "0:v:0", "-map", "0:a:0?"] + enc +
+         "-i", inp, "-map", "0:v:0"] + enc +
         ["-movflags", "+faststart", "-fs", "250M", "encoded.mp4"], timeout=1800)
     if not pathlib.Path("encoded.mp4").exists() or pathlib.Path("encoded.mp4").stat().st_size < 1024:
         raise RuntimeError("No playable video")

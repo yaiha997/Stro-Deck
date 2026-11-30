@@ -141,6 +141,7 @@ namespace StroDeck
 
             SetupTray();
             StartServer();
+            if (cfg.VideoEnabled && VideoRelay.ValidUrl(cfg.VideoUrl)) { try { VideoRelay.Start(cfg.VideoUrl, cfg.VideoHeight); } catch { } }
             UpdateCastStatus();
 
             netTimer = new System.Windows.Forms.Timer();
@@ -150,7 +151,7 @@ namespace StroDeck
 
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 2000;
-            uiTimer.Tick += delegate { UpdateCastStatus(); };
+            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); };
             uiTimer.Start();
 
             WatchForShow();
@@ -170,7 +171,11 @@ namespace StroDeck
         }
 
         Panel workspace, settings;
-        UiButton navDeck, navSettings;
+        UiButton navDeck, navSettings, navVideo;
+        Panel videoSettings;
+        TextBox videoUrl;
+        DarkCombo videoQuality, videoMode;
+        Label videoStatus;
         Label heading;
 
         void BuildRoot()
@@ -199,7 +204,7 @@ namespace StroDeck
             nav.Dock = DockStyle.Top;
             nav.FlowDirection = FlowDirection.TopDown;
             nav.WrapContents = false;
-            nav.Height = 440;
+            nav.Height = 500;
             side.Controls.Add(nav);
             Label brand = new Label();
             brand.Text = "Stro-Deck"; brand.Font = new Font("Segoe UI", 18f, FontStyle.Bold);
@@ -212,6 +217,8 @@ namespace StroDeck
             navDeck = NavButton("Deck editor", delegate { ShowWorkspace(false); });
             navSettings = NavButton("Settings", delegate { ShowWorkspace(true); });
             nav.Controls.Add(navDeck); nav.Controls.Add(navSettings);
+            navVideo = NavButton("Video display", delegate { ShowVideoSettings(); });
+            nav.Controls.Add(navVideo);
             Label tools = new Label();
             tools.Text = "QUICK ACTIONS"; tools.ForeColor = Muted; tools.Width = 165; tools.Height = 32;
             tools.Font = sub.Font; nav.Controls.Add(tools);
@@ -277,7 +284,8 @@ namespace StroDeck
             Control header = BuildHeader();
             header.Dock = DockStyle.Top; header.Height = 520;
             settings.Controls.Add(header);
-            body.Controls.Add(settings); body.Controls.Add(workspace);
+            videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
+            body.Controls.Add(videoSettings); body.Controls.Add(settings); body.Controls.Add(workspace);
             ShowWorkspace(false);
         }
 
@@ -308,13 +316,81 @@ namespace StroDeck
 
         void ShowWorkspace(bool showSettings)
         {
-            settings.Visible = showSettings; workspace.Visible = !showSettings;
+            videoSettings.Visible = false; settings.Visible = showSettings; workspace.Visible = !showSettings;
+            navVideo.BackColor = Theme.PanelBg; navVideo.ForeColor = Fg; navVideo.Invalidate();
             heading.Text = showSettings ? "Settings" : "Control center";
             navDeck.BackColor = showSettings ? Theme.PanelBg : Theme.Hover;
             navSettings.BackColor = showSettings ? Theme.Hover : Theme.PanelBg;
             navDeck.ForeColor = showSettings ? Fg : Accent;
             navSettings.ForeColor = showSettings ? Accent : Fg;
             navDeck.Invalidate(); navSettings.Invalidate();
+        }
+
+        void ShowVideoSettings()
+        {
+            workspace.Visible = false; settings.Visible = false; videoSettings.Visible = true;
+            heading.Text = "Video display";
+            navDeck.BackColor = Theme.PanelBg; navDeck.ForeColor = Fg;
+            navSettings.BackColor = Theme.PanelBg; navSettings.ForeColor = Fg;
+            navVideo.BackColor = Theme.Hover; navVideo.ForeColor = Accent;
+            navDeck.Invalidate(); navSettings.Invalidate(); navVideo.Invalidate();
+            UpdateVideoStatus();
+        }
+
+        Panel BuildVideoSettings()
+        {
+            Panel host = new Panel(); host.Padding = new Padding(12, 0, 12, 12);
+            CardPanel card = new CardPanel(); card.Dock = DockStyle.Fill; card.Padding = new Padding(24);
+            host.Controls.Add(card);
+            TableLayoutPanel t = new TableLayoutPanel(); t.Dock = DockStyle.Top; t.Height = 400;
+            t.ColumnCount = 1; t.RowCount = 10; t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            foreach (int h in new int[] { 36, 52, 24, 38, 28, 44, 28, 44, 48, 50 }) t.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
+            card.Controls.Add(t);
+            Label title = FieldLabel("Silent video display"); title.Font = new Font("Segoe UI", 18f, FontStyle.Bold); title.ForeColor = Fg;
+            t.Controls.Add(title, 0, 0);
+            t.Controls.Add(FieldLabel("Play supported public YouTube, Twitch or direct video links using this PC's connection. Audio is removed."), 0, 1);
+            t.Controls.Add(FieldLabel("Video link"), 0, 2);
+            videoUrl = MakeText(); videoUrl.Text = cfg.VideoUrl; t.Controls.Add(videoUrl, 0, 3);
+            t.Controls.Add(FieldLabel("Playback quality"), 0, 4);
+            videoQuality = new DarkCombo(); videoQuality.Dock = DockStyle.Fill;
+            videoQuality.Items.AddRange(new string[] { "360p · Low bandwidth", "480p · Balanced", "720p · High quality" });
+            videoQuality.SelectedIndex = cfg.VideoHeight == 360 ? 0 : cfg.VideoHeight == 720 ? 2 : 1;
+            t.Controls.Add(videoQuality, 0, 5);
+            t.Controls.Add(FieldLabel("Display mode"), 0, 6);
+            videoMode = new DarkCombo(); videoMode.Dock = DockStyle.Fill;
+            videoMode.Items.AddRange(new string[] { "Video background behind deck", "Fullscreen video only" });
+            videoMode.SelectedIndex = cfg.VideoOnly ? 1 : 0;
+            videoMode.SelectedIndexChanged += delegate { cfg.VideoOnly = videoMode.SelectedIndex == 1; DeckConfig.Save(cfg, configPath); };
+            t.Controls.Add(videoMode, 0, 7);
+            FlowLayoutPanel row = new FlowLayoutPanel(); row.Dock = DockStyle.Fill; row.WrapContents = false;
+            Button start = MakeButton("Play video", 150, delegate { StartVideoFromFields(); });
+            start.BackColor = Theme.Accent; start.ForeColor = Bg; ((UiButton)start).HoverColor = Theme.AccentSoft;
+            row.Controls.Add(start);
+            row.Controls.Add(MakeButton("Stop video", 120, delegate { cfg.VideoEnabled = false; DeckConfig.Save(cfg, configPath); VideoRelay.Stop(); UpdateVideoStatus(); }));
+            row.Controls.Add(MakeButton("Open display", 120, delegate { OpenUrl(); }));
+            t.Controls.Add(row, 0, 8);
+            videoStatus = FieldLabel("Ready"); videoStatus.AutoEllipsis = true; t.Controls.Add(videoStatus, 0, 9);
+            return host;
+        }
+
+        void StartVideoFromFields()
+        {
+            string url = videoUrl.Text.Trim();
+            if (!VideoRelay.ValidUrl(url)) { videoStatus.Text = "Enter a valid public HTTP/HTTPS video link."; return; }
+            cfg.VideoUrl = url; cfg.VideoHeight = videoQuality.SelectedIndex == 0 ? 360 : videoQuality.SelectedIndex == 2 ? 720 : 480;
+            cfg.VideoOnly = videoMode.SelectedIndex == 1;
+            cfg.VideoEnabled = true; DeckConfig.Save(cfg, configPath);
+            try { VideoRelay.Start(cfg.VideoUrl, cfg.VideoHeight); } catch { videoStatus.Text = "Could not start video helper."; return; }
+            UpdateVideoStatus();
+        }
+
+        void UpdateVideoStatus()
+        {
+            if (videoStatus == null) return;
+            string id; string state = VideoRelay.State(out id);
+            videoStatus.Text = state == "vod" ? "Silent video ready · loops on each display" :
+                state == "live" ? "Silent live stream ready" : state == "starting" ? "Preparing video on this PC…" :
+                state == "error" ? "Source unavailable. Check the link and media tools." : "Video stopped";
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
@@ -1805,6 +1881,7 @@ namespace StroDeck
             SaveCurrent();
             if (netTimer != null) netTimer.Stop();
             if (uiTimer != null) uiTimer.Stop();
+            VideoRelay.Stop();
             if (caster != null) caster.Stop();
             if (server != null) server.Stop();
             if (tray != null)

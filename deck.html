@@ -49,6 +49,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 @media(max-width:560px){header{height:76px}.viewport{top:76px}.brand{font-size:13px}.brand small{display:none}.now{max-width:25vw}.now-txt,.eq{display:none}.pair-shell{grid-template-columns:1fr;gap:12px;max-width:390px}.pair-panel h1{margin:4px 0}.pair-panel p{margin:4px 0 9px}.keypad button{height:42px}.pair-panel{align-items:start}.player-inner{flex-direction:column;text-align:center}.player-art{width:min(36vh,65vw);height:min(36vh,65vw)}.player-side{width:100%}.player-ctrl{justify-content:center}}
 @media(max-height:430px) and (min-width:561px){header{height:58px}.viewport{top:58px;bottom:47px}.clock .t{font-size:25px}.date{font-size:9px}.pair-shell{padding:14px;gap:15px}.keypad button{height:40px}.pair-panel h1{font-size:23px}}
 @media(prefers-reduced-motion:reduce){.track{transition:none}}
+#relayLayer{position:fixed;inset:0;z-index:1;pointer-events:none;background:#000}#relayLayer[hidden]{display:none}#relayVideo{width:100%;height:100%;object-fit:cover}#relayShade{position:absolute;inset:0;background:rgba(9,12,17,.28)}body.relay-active .bg-media,body.relay-active .bg-shade{visibility:hidden}body.relay-active .tile{background:rgba(24,28,35,.76)}body.relay-only #relayShade{display:none}body.relay-only header,body.relay-only .viewport,body.relay-only .dots,body.relay-only .page-arrow{visibility:hidden}
 </style>
 </head>
 <body>
@@ -119,6 +120,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 <section class="pair-panel" id="pairPanel" hidden aria-label="Pair device">
 <div class="pair-shell"><form id="pairForm" class="pair-copy"><div class="pair-kicker">STRO-DECK / SECURE ACCESS</div><h1>Connect your device</h1><p>Enter the 8-digit code in the Windows app. Your session lasts 7 days.</p><input id="pairCode" type="password" inputmode="none" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" placeholder="••••••••" aria-label="8-digit pairing code" required><button id="pairSubmit" type="submit">Pair device</button><p id="pairMessage" role="status" aria-live="polite"></p></form><div class="keypad" id="pairKeys" aria-label="Numeric keypad"><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button><button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button><button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button><button type="button" data-key="clear">Clear</button><button type="button" data-key="0">0</button><button type="button" data-key="back">Delete</button></div></div></section>
 
+<div id="relayLayer" hidden><video id="relayVideo" autoplay muted playsinline loop preload="auto"></video><div id="relayShade"></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -354,10 +356,39 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 
   /* ---------- render ---------- */
   var lastBg = '';
+  var relayLayer = document.getElementById('relayLayer'), relayVideo = document.getElementById('relayVideo');
+  var relayKey = '', relayHls = null, relayEpoch = 0;
+  function relayPlay() { relayVideo.muted = true; var p = relayVideo.play(); if (p && p.catch) p.catch(function () {}); }
+  function updateRelay(s) {
+    var on = s.videoMode === 'vod' || s.videoMode === 'live';
+    document.body.classList.toggle('relay-active', on);
+    document.body.classList.toggle('relay-only', on && !!s.videoOnly);
+    relayLayer.hidden = !on;
+    var key = on ? s.videoMode + ':' + s.videoId : '';
+    if (key === relayKey) return;
+    relayKey = key; var epoch = ++relayEpoch;
+    if (relayHls) { relayHls.destroy(); relayHls = null; }
+    relayVideo.pause(); relayVideo.removeAttribute('src'); relayVideo.load();
+    if (!on) { if (state && state.bg && state.bg.indexOf('vid:') === 0) playVideo(); return; }
+    bgVid.pause();
+    if (!/^[a-f0-9]{32}$/.test(s.videoId)) return;
+    var base = '/video/' + s.videoId + '/'; relayVideo.loop = s.videoMode === 'vod';
+    if (s.videoMode === 'vod') { relayVideo.src = base + 'ready.mp4'; relayPlay(); return; }
+    var url = base + 'index.m3u8';
+    if (relayVideo.canPlayType('application/vnd.apple.mpegurl')) { relayVideo.src = url; relayPlay(); return; }
+    function attach() {
+      if (epoch !== relayEpoch || !window.Hls || !window.Hls.isSupported()) return;
+      relayHls = new window.Hls({maxBufferLength:18,maxMaxBufferLength:30,liveSyncDurationCount:3,enableWorker:true});
+      relayHls.loadSource(url); relayHls.attachMedia(relayVideo); relayHls.on(window.Hls.Events.MANIFEST_PARSED, relayPlay);
+    }
+    if (window.Hls) attach(); else { var script = document.createElement('script'); script.src = '/vendor/hls.js'; script.onload = attach; document.head.appendChild(script); }
+  }
+  relayVideo.addEventListener('canplay', relayPlay);
   function render(s) {
     state = s;
+    updateRelay(s);
     if (lastBg !== (s.bg || '') + '|' + (s.bgpos || '')) {
-      lastBg = (s.bg || '') + '|' + (s.bgpos || ''); applyBackground(s);
+      lastBg = (s.bg || '') + '|' + (s.bgpos || ''); applyBackground(s); if (relayKey) bgVid.pause();
     }
     headerEl.className = 'c-' + (s.clock || 'bold');
     clockFormat = s.clockfmt || '24';
@@ -638,8 +669,8 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   }
   keepAlive();
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { keepAlive(); tick(); load(); loadNow(); if (bgVid.classList.contains('on')) playVideo(); }
-    else bgVid.pause();
+    if (document.visibilityState === 'visible') { keepAlive(); tick(); load(); loadNow(); if (!relayKey && bgVid.classList.contains('on')) playVideo(); if (relayKey) relayPlay(); }
+    else { bgVid.pause(); relayVideo.pause(); }
   });
 
   window.addEventListener('resize', layout);

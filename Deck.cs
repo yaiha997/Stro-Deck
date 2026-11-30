@@ -34,6 +34,7 @@ namespace StroDeck
         public string VideoUrl = "";
         public int VideoHeight = 480;
         public bool VideoEnabled = false;
+        public bool VideoOnly = false;
         public string BackgroundPos = "center";
         public string ClockStyle = "bold";
         public string ClockFormat = "24";
@@ -131,6 +132,7 @@ namespace StroDeck
                     else if (line.StartsWith("starttray=")) c.StartInTray = line.Substring(10).Trim() == "1";
                     else if (line.StartsWith("videourl=")) c.VideoUrl = B64D(line.Substring(9));
                     else if (line.StartsWith("videoheight=")) c.VideoHeight = ParseInt(line.Substring(12), 480);
+                    else if (line.StartsWith("videoonly=")) c.VideoOnly = line.Substring(10) == "1";
                     else if (line.StartsWith("videoenabled=")) c.VideoEnabled = line.Substring(13) == "1";
                     else if (line.StartsWith("bg=")) c.Background = B64D(line.Substring(3));
                     else if (line.StartsWith("b|"))
@@ -173,6 +175,7 @@ namespace StroDeck
             sb.AppendLine("videourl=" + B64E(c.VideoUrl));
             sb.AppendLine("videoheight=" + c.VideoHeight);
             sb.AppendLine("videoenabled=" + (c.VideoEnabled ? "1" : "0"));
+            sb.AppendLine("videoonly=" + (c.VideoOnly ? "1" : "0"));
             sb.AppendLine("bgpos=" + B64E(c.BackgroundPos));
             sb.AppendLine("clock=" + B64E(c.ClockStyle));
             sb.AppendLine("clockfmt=" + B64E(c.ClockFormat));
@@ -1089,6 +1092,7 @@ namespace StroDeck
             sb.Append(",\"pages\":").Append(c.Pages);
             string streamId; string videoMode = VideoRelay.State(out streamId);
             sb.Append(",\"videoMode\":\"").Append(videoMode).Append("\",\"videoId\":\"").Append(streamId).Append("\"");
+            sb.Append(",\"videoOnly\":").Append(c.VideoOnly ? "true" : "false");
             sb.Append(",\"buttons\":[");
             for (int i = 0; i < c.Buttons.Count; i++)
             {
