@@ -155,9 +155,52 @@ namespace StroDeck
             if (Focused && ShowFocusCues && Width > 10 && Height > 10)
                 ControlPaint.DrawFocusRectangle(g, new Rectangle(4, 4, Width - 8, Height - 8), Theme.Accent, fill);
             Color text = Enabled ? ForeColor : Theme.Dim;
-            Rectangle tr = new Rectangle(4, 0, Width - 8, Height);
+            Rectangle tr = new Rectangle(10, 0, Math.Max(0, Width - 20), Height);
             TextRenderer.DrawText(g, Text, Font, tr, text,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                (TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+    }
+
+    internal class DeckTile : Button
+    {
+        bool hovered;
+        public DeckTile()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+        }
+        protected override void OnMouseEnter(EventArgs e) { hovered = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hovered = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(Parent == null ? Theme.PanelBg : Parent.BackColor);
+            if (Width < 8 || Height < 8) return;
+            Rectangle r = new Rectangle(1, 1, Width - 3, Height - 3);
+            using (GraphicsPath path = Theme.Round(r, 16))
+            using (LinearGradientBrush fill = new LinearGradientBrush(r, hovered ? Theme.Hover : BackColor, Theme.PanelBg, 120f))
+            using (Pen border = new Pen(FlatAppearance.BorderColor, FlatAppearance.BorderSize))
+            {
+                g.FillPath(fill, path); g.DrawPath(border, path);
+            }
+            string[] parts = Text.Split(new char[] {'\n'}, 2);
+            string label = Image == null && parts.Length > 1 ? parts[1] : Text;
+            int iconSize = Math.Max(14, Math.Min(44, (Height - 24) / 2));
+            int top = Math.Max(3, (Height - iconSize - 22) / 2);
+            if (Image != null) g.DrawImage(Image, new Rectangle((Width - iconSize) / 2, top, iconSize, iconSize));
+            else if (parts.Length > 1)
+            {
+                using (Font font = new Font("Segoe UI Emoji", Math.Max(10, iconSize * .65f)))
+                    TextRenderer.DrawText(g, parts[0], font, new Rectangle(4, top, Width - 8, iconSize), ForeColor,
+                        TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            }
+            else top = (Height - 22) / 2 - iconSize;
+            using (Font labelFont = new Font("Segoe UI", 9f, FontStyle.Bold))
+                TextRenderer.DrawText(g, label, labelFont, new Rectangle(5, Math.Max(0, top + iconSize + 3), Width - 10, 20),
+                    Theme.Fg, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues && Width > 14 && Height > 14)
+                ControlPaint.DrawFocusRectangle(g, new Rectangle(5, 5, Width - 10, Height - 10));
         }
     }
 

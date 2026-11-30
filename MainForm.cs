@@ -119,9 +119,9 @@ namespace StroDeck
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(1120, 760);
-            MinimumSize = new Size(1000, 650);
-            FormBorderStyle = FormBorderStyle.Sizable;
+            ClientSize = new Size(1180, 800);
+            MinimumSize = new Size(980, 660);
+            FormBorderStyle = FormBorderStyle.None;
             MaximizeBox = true;
             Padding = new Padding(6);
             DoubleBuffered = true;
@@ -169,79 +169,172 @@ namespace StroDeck
             }
         }
 
+        Panel workspace, settings;
+        UiButton navDeck, navSettings;
+        Label heading;
+
         void BuildRoot()
         {
             TableLayoutPanel root = new TableLayoutPanel();
             root.Dock = DockStyle.Fill;
-            root.ColumnCount = 1;
-            root.RowCount = 4;
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 36f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 192f));
-            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 240f));
+            root.ColumnCount = 2;
+            root.RowCount = 2;
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 196));
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+            root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+            root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             root.BackColor = Bg;
             root.Margin = new Padding(0);
             Controls.Add(root);
 
-            root.Controls.Add(BuildTitleBar(), 0, 0);
-            root.Controls.Add(BuildHeader(), 0, 1);
-            root.Controls.Add(BuildGridArea(), 0, 2);
-            root.Controls.Add(BuildEditor(), 0, 3);
+            CardPanel side = new CardPanel();
+            side.FillColor = Theme.PanelBg; side.BackColor = Theme.PanelBg; side.Radius = 18;
+            side.Dock = DockStyle.Fill;
+            side.Margin = new Padding(6, 6, 4, 6);
+            side.Padding = new Padding(12);
+            root.Controls.Add(side, 0, 0);
+            root.SetRowSpan(side, 2);
+
+            FlowLayoutPanel nav = new FlowLayoutPanel();
+            nav.Dock = DockStyle.Top;
+            nav.FlowDirection = FlowDirection.TopDown;
+            nav.WrapContents = false;
+            nav.Height = 410;
+            side.Controls.Add(nav);
+            FlowLayoutPanel lights = new FlowLayoutPanel();
+            lights.Width = 164; lights.Height = 36; lights.WrapContents = false;
+            lights.Margin = new Padding(0);
+            lights.Controls.Add(WindowDot(Color.FromArgb(255, 95, 87), "Hide to tray", delegate { HideToTray(); }));
+            lights.Controls.Add(WindowDot(Color.FromArgb(255, 189, 46), "Minimize", delegate { WindowState = FormWindowState.Minimized; }));
+            lights.Controls.Add(WindowDot(Color.FromArgb(40, 200, 64), "Maximize / restore", delegate { ToggleMaximize(); }));
+            nav.Controls.Add(lights);
+            Label brand = new Label();
+            brand.Text = "Stro-Deck"; brand.Font = new Font("Segoe UI", 17f, FontStyle.Bold);
+            brand.ForeColor = Fg; brand.Width = 165; brand.Height = 38;
+            nav.Controls.Add(brand);
+            Label sub = new Label();
+            sub.Text = "WORKSPACE"; sub.Font = new Font("Segoe UI", 8f, FontStyle.Bold);
+            sub.ForeColor = Muted; sub.Width = 165; sub.Height = 34;
+            nav.Controls.Add(sub);
+            navDeck = NavButton("Deck editor", delegate { ShowWorkspace(false); });
+            navSettings = NavButton("Settings", delegate { ShowWorkspace(true); });
+            nav.Controls.Add(navDeck); nav.Controls.Add(navSettings);
+            Label tools = new Label();
+            tools.Text = "QUICK ACTIONS"; tools.ForeColor = Muted; tools.Width = 165; tools.Height = 32;
+            tools.Font = sub.Font; nav.Controls.Add(tools);
+            nav.Controls.Add(NavButton("Open display", delegate { OpenUrl(); }));
+            nav.Controls.Add(NavButton("Copy link", delegate { CopyUrl(); }));
+            UiButton more = NavButton("Windows & help", null);
+            ContextMenuStrip options = new ContextMenuStrip();
+            options.ForeColor = Fg; options.BackColor = CardBg;
+            options.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
+            options.Items.Add("Start with Windows", null, delegate { SetStartWithWindows(!IsStartWithWindows()); });
+            options.Items.Add("Desktop shortcut", null, delegate { CreateDesktopShortcut(false); });
+            options.Items.Add("Network security", null, delegate { MessageBox.Show(this, "Use a trusted private network. HTTP is not encrypted.", "Security"); });
+            options.Items.Add(new ToolStripSeparator());
+            options.Items.Add("Quit Stro-Deck", null, delegate { exiting = true; Close(); });
+            more.Click += delegate { options.Show(more, new Point(0, more.Height)); };
+            nav.Controls.Add(more);
+
+            Label footer = new Label();
+            footer.Dock = DockStyle.Bottom; footer.Height = 36;
+            footer.ForeColor = Muted; footer.Text = "LOCAL WORKSPACE";
+            side.Controls.Add(footer);
+
+            Panel title = new Panel();
+            title.Dock = DockStyle.Fill; title.Margin = new Padding(0);
+            heading = new Label();
+            heading.Text = "Control center"; heading.Font = new Font("Segoe UI", 18f, FontStyle.Bold);
+            heading.ForeColor = Fg; heading.Dock = DockStyle.Fill; heading.TextAlign = ContentAlignment.MiddleLeft;
+            heading.Padding = new Padding(18, 0, 0, 0);
+            title.Controls.Add(heading);
+            MouseEventHandler grab = delegate(object sender, MouseEventArgs e) {
+                if (e.Button != MouseButtons.Left) return;
+                ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
+            };
+            title.MouseDown += grab; heading.MouseDown += grab;
+            title.DoubleClick += delegate { ToggleMaximize(); };
+            heading.DoubleClick += delegate { ToggleMaximize(); };
+            root.Controls.Add(title, 1, 0);
+
+            Panel body = new Panel();
+            body.Dock = DockStyle.Fill; body.Margin = new Padding(0);
+            root.Controls.Add(body, 1, 1);
+            workspace = new Panel(); workspace.Dock = DockStyle.Fill;
+            TableLayoutPanel content = new TableLayoutPanel();
+            content.Dock = DockStyle.Fill; content.ColumnCount = 1; content.RowCount = 2;
+            content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            content.RowStyles.Add(new RowStyle(SizeType.Absolute, 278));
+            content.Controls.Add(BuildGridArea(), 0, 0);
+            content.Controls.Add(BuildEditor(), 0, 1);
+            workspace.Controls.Add(content);
+            settings = new Panel(); settings.Dock = DockStyle.Fill; settings.AutoScroll = true;
+            Control header = BuildHeader();
+            header.Dock = DockStyle.Top; header.Height = 390;
+            settings.Controls.Add(header);
+            body.Controls.Add(settings); body.Controls.Add(workspace);
+            ShowWorkspace(false);
         }
 
-        Control BuildTitleBar()
+        UiButton NavButton(string text, EventHandler action)
         {
-            MenuStrip menu = new MenuStrip();
-            menu.Dock = DockStyle.Fill;
-            menu.BackColor = Theme.PanelBg;
-            menu.ForeColor = Fg;
-            menu.Font = new Font("Segoe UI", 10f);
-            menu.Padding = new Padding(10, 4, 10, 4);
-            menu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
-            ToolStripMenuItem file = MenuGroup("&Deck");
-            file.DropDownItems.Add(MenuAction("&Save selected tile", delegate { SaveCurrent(); }, Keys.Control | Keys.S));
-            file.DropDownItems.Add(MenuAction("Pick &background", delegate { PickBackground(); }, Keys.None));
-            file.DropDownItems.Add(MenuAction("Pick &icon", delegate { PickIconImage(); }, Keys.None));
-            file.DropDownItems.Add(new ToolStripSeparator());
-            file.DropDownItems.Add(MenuAction("Hide to tray", delegate { HideToTray(); }, Keys.None));
-            file.DropDownItems.Add(MenuAction("E&xit", delegate { exiting = true; Close(); }, Keys.None));
-            ToolStripMenuItem connection = MenuGroup("&Connection");
-            connection.DropDownItems.Add(MenuAction("&Copy deck link", delegate { CopyUrl(); }, Keys.Control | Keys.Shift | Keys.C));
-            connection.DropDownItems.Add(MenuAction("&Open in browser", delegate { OpenUrl(); }, Keys.Control | Keys.O));
-            connection.DropDownItems.Add(MenuAction("Start / stop server", delegate { ToggleServer(); }, Keys.None));
-            connection.DropDownItems.Add(MenuAction("Allow private-network firewall", delegate { AllowFirewall(); }, Keys.None));
-            connection.DropDownItems.Add(new ToolStripSeparator());
-            connection.DropDownItems.Add(MenuAction("Cast now", delegate { DoCastNow(); }, Keys.None));
-            ToolStripMenuItem windows = MenuGroup("&Windows");
-            windows.DropDownItems.Add(MenuAction("Create desktop shortcut", delegate { CreateDesktopShortcut(false); }, Keys.None));
-            ToolStripMenuItem startup = MenuAction("Start with Windows", delegate { SetStartWithWindows(!IsStartWithWindows()); }, Keys.None);
-            windows.DropDownItems.Add(startup);
-            windows.DropDownOpening += delegate { startup.Checked = IsStartWithWindows(); };
-            ToolStripMenuItem help = MenuGroup("&Help");
-            help.DropDownItems.Add(MenuAction("Network security", delegate {
-                MessageBox.Show(this, "Pair only devices you trust. Connections use HTTP, not encrypted HTTPS. Use a private network and never forward the deck port to the Internet.", "Stro-Deck security", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }, Keys.None));
-            menu.Items.AddRange(new ToolStripItem[] { file, connection, windows, help });
-            MainMenuStrip = menu;
-            return menu;
+            UiButton b = (UiButton)MakeButton(text, 164, action);
+            b.Height = 36; b.Margin = new Padding(0, 2, 0, 2); b.Radius = 9;
+            b.DrawBorder = false; b.BackColor = Theme.PanelBg;
+            b.TextAlign = ContentAlignment.MiddleLeft;
+            return b;
         }
 
-        static ToolStripMenuItem MenuGroup(string text)
+        UiButton WindowDot(Color color, string name, EventHandler action)
         {
-            ToolStripMenuItem item = new ToolStripMenuItem(text);
-            item.ForeColor = Theme.Fg;
-            item.Padding = new Padding(8, 2, 8, 2);
-            return item;
+            UiButton b = new UiButton();
+            b.Width = 14; b.Height = 14; b.Radius = 7;
+            b.Margin = new Padding(4, 8, 4, 0); b.BackColor = color;
+            b.HoverColor = color; b.DrawBorder = false;
+            b.AccessibleName = name; b.Click += action;
+            return b;
         }
 
-        static ToolStripMenuItem MenuAction(string text, EventHandler click, Keys shortcut)
+        void ToggleMaximize()
         {
-            ToolStripMenuItem item = new ToolStripMenuItem(text);
-            item.ForeColor = Theme.Fg;
-            item.ShortcutKeys = shortcut;
-            item.Click += click;
-            return item;
+            if (WindowState == FormWindowState.Maximized) WindowState = FormWindowState.Normal;
+            else { MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; WindowState = FormWindowState.Maximized; }
+        }
+
+        void ShowWorkspace(bool showSettings)
+        {
+            settings.Visible = showSettings; workspace.Visible = !showSettings;
+            heading.Text = showSettings ? "Settings" : "Control center";
+            navDeck.BackColor = showSettings ? Theme.PanelBg : Theme.Hover;
+            navSettings.BackColor = showSettings ? Theme.Hover : Theme.PanelBg;
+            navDeck.ForeColor = showSettings ? Fg : Accent;
+            navSettings.ForeColor = showSettings ? Accent : Fg;
+            navDeck.Invalidate(); navSettings.Invalidate();
+        }
+
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == (Keys.Control | Keys.S)) { SaveCurrent(); return true; }
+            if (keyData == (Keys.Control | Keys.O)) { OpenUrl(); return true; }
+            if (keyData == (Keys.Control | Keys.Shift | Keys.C)) { CopyUrl(); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != 0x84 || (int)m.Result != 1 || WindowState != FormWindowState.Normal) return;
+            Point p = PointToClient(Cursor.Position);
+            const int b = 7;
+            bool l = p.X <= b, r = p.X >= ClientSize.Width - b, t = p.Y <= b, d = p.Y >= ClientSize.Height - b;
+            if (t && l) m.Result = (IntPtr)13;
+            else if (t && r) m.Result = (IntPtr)14;
+            else if (d && l) m.Result = (IntPtr)16;
+            else if (d && r) m.Result = (IntPtr)17;
+            else if (l) m.Result = (IntPtr)10;
+            else if (r) m.Result = (IntPtr)11;
+            else if (t) m.Result = (IntPtr)12;
+            else if (d) m.Result = (IntPtr)15;
         }
 
         Control BuildHeader()
@@ -264,7 +357,7 @@ namespace StroDeck
             lblUrl.Location = new Point(20, 10);
             lblUrl.Size = new Size(650, 30);
             lblUrl.AutoEllipsis = true;
-            lblUrl.Font = new Font("Consolas", 16.5f, FontStyle.Bold);
+            lblUrl.Font = new Font("Segoe UI", 15f, FontStyle.Bold);
             lblUrl.ForeColor = Accent;
             lblUrl.BackColor = Color.Transparent;
             lblUrl.Text = "http://...";
@@ -284,7 +377,7 @@ namespace StroDeck
             lblSub = new Label();
             lblSub.AutoSize = false;
             lblSub.Location = new Point(22, 41);
-            lblSub.Size = new Size(900, 18);
+            lblSub.Size = new Size(900, 28);
             lblSub.Font = new Font("Segoe UI", 8.25f);
             lblSub.ForeColor = Muted;
             lblSub.BackColor = Color.Transparent;
@@ -292,7 +385,7 @@ namespace StroDeck
             lblSub.Text = "Open this link on your tablet / smart display (same Wi-Fi)  ·  closing this window keeps it running in the tray";
             card.Controls.Add(lblSub);
 
-            FlowLayoutPanel bar1 = MakeBar(64);
+            FlowLayoutPanel bar1 = MakeBar(82);
             card.Controls.Add(bar1);
             bar1.Controls.Add(MiniLabel("SERVER"));
             bar1.Controls.Add(MakeButton("Copy link", 94, delegate { CopyUrl(); }));
@@ -320,7 +413,7 @@ namespace StroDeck
             numPages.ValueChanged += delegate { if (!loadingFields) ApplyGridSize(); };
             bar1.Controls.Add(numPages);
 
-            FlowLayoutPanel bar2 = MakeBar(100);
+            FlowLayoutPanel bar2 = MakeBar(175);
             card.Controls.Add(bar2);
             bar2.Controls.Add(MiniLabel("APPEARANCE"));
             bar2.Controls.Add(MakeButton("Background", 102, delegate { PickBackground(); }));
@@ -388,7 +481,7 @@ namespace StroDeck
             };
             bar2.Controls.Add(cmbClockFmt);
 
-            FlowLayoutPanel bar3 = MakeBar(136);
+            FlowLayoutPanel bar3 = MakeBar(268);
             card.Controls.Add(bar3);
             bar3.Controls.Add(MiniLabel("CAST"));
             bar3.Controls.Add(SmallLabel("Display IP", new Padding(0, 7, 4, 0)));
@@ -448,9 +541,9 @@ namespace StroDeck
         {
             FlowLayoutPanel bar = new FlowLayoutPanel();
             bar.Location = new Point(18, y);
-            bar.Size = new Size(800, 30);
-            bar.WrapContents = false;
-            bar.AutoScroll = true;
+            bar.Size = new Size(800, 82);
+            bar.WrapContents = true;
+            bar.AutoScroll = false;
             bar.BackColor = Color.Transparent;
             bar.Margin = new Padding(0);
             return bar;
@@ -529,7 +622,8 @@ namespace StroDeck
 
             CardPanel card = new CardPanel();
             card.Dock = DockStyle.Fill;
-            card.FillColor = Color.FromArgb(11, 11, 14);
+            card.FillColor = Theme.PanelBg;
+            card.BackColor = Theme.PanelBg;
             card.BorderColor = Line;
             card.Padding = new Padding(10);
             card.Margin = new Padding(0);
@@ -546,7 +640,7 @@ namespace StroDeck
 
             grid = new TableLayoutPanel();
             grid.Dock = DockStyle.Fill;
-            grid.BackColor = Color.FromArgb(11, 11, 14);
+            grid.BackColor = Theme.PanelBg;
             grid.Margin = new Padding(0);
             card.Controls.Add(grid);
             grid.BringToFront();
@@ -563,13 +657,13 @@ namespace StroDeck
             tabBar.Controls.Clear();
 
             Label caption = new Label();
-            caption.Text = "SHORTCUTS";
+            caption.Text = "Your deck";
             caption.Width = 92;
             caption.Height = 26;
             caption.TextAlign = ContentAlignment.MiddleLeft;
             caption.ForeColor = Theme.AccentSoft;
             caption.BackColor = Color.Transparent;
-            caption.Font = new Font("Segoe UI", 7.5f, FontStyle.Bold);
+            caption.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             caption.Margin = new Padding(2, 5, 10, 0);
             tabBar.Controls.Add(caption);
 
@@ -584,7 +678,7 @@ namespace StroDeck
                 tab.Radius = 14;
                 tab.TabStop = false;
                 bool current = i == page;
-                tab.BackColor = current ? Color.FromArgb(20, 38, 31) : CardBg;
+                tab.BackColor = current ? Theme.Hover : CardBg;
                 tab.BorderColor = current ? Theme.Accent : Line;
                 tab.ForeColor = current ? Color.FromArgb(220, 255, 240) : Muted;
                 tab.Click += delegate
@@ -710,6 +804,7 @@ namespace StroDeck
             actions.Dock = DockStyle.Fill;
             actions.WrapContents = false;
             actions.AutoScroll = false;
+            actions.WrapContents = true;
             actions.BackColor = Color.Transparent;
             actions.Margin = new Padding(0, 6, 0, 0);
             t.Controls.Add(actions, 0, 5);
@@ -725,7 +820,7 @@ namespace StroDeck
 
             lblNet = new Label();
             lblNet.AutoSize = false;
-            lblNet.Width = 380;
+            lblNet.Width = 220;
             lblNet.Height = 26;
             lblNet.ForeColor = Theme.Dim;
             lblNet.BackColor = Color.Transparent;
@@ -1216,7 +1311,7 @@ namespace StroDeck
             {
                 int idx = baseIndex + i;
                 if (idx >= cfg.Buttons.Count) break;
-                Button b = new Button();
+                Button b = new DeckTile();
                 b.Dock = DockStyle.Fill;
                 b.Margin = new Padding(6);
                 b.FlatStyle = FlatStyle.Flat;
@@ -1323,7 +1418,8 @@ namespace StroDeck
                 bool sel = (index == selected);
                 c.FlatAppearance.BorderSize = sel ? 2 : 1;
                 c.FlatAppearance.BorderColor = sel ? Accent : Line;
-                c.BackColor = sel ? Color.FromArgb(19, 27, 17) : CardBg;
+                c.BackColor = sel ? Theme.Hover : CardBg;
+                c.Invalidate();
             }
         }
 
