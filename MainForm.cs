@@ -179,7 +179,7 @@ namespace StroDeck
             root.Dock = DockStyle.Fill;
             root.ColumnCount = 2;
             root.RowCount = 2;
-            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 190));
+            root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 202));
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -742,7 +742,7 @@ namespace StroDeck
             t.Controls.Add(btnColor, 0, 11);
             lblHint = FieldLabel(""); lblHint.AutoEllipsis = true; t.Controls.Add(lblHint, 0, 12);
             TableLayoutPanel actions = new TableLayoutPanel();
-            actions.Dock = DockStyle.Fill; actions.Margin = new Padding(0); actions.ColumnCount = 2; actions.RowCount = 2;
+            actions.Dock = DockStyle.Top; actions.Height = 82; actions.Margin = new Padding(0); actions.ColumnCount = 2; actions.RowCount = 2;
             actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50)); actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             actions.RowStyles.Add(new RowStyle(SizeType.Absolute, 42)); actions.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
             Button save = MakeButton("Save tile", 100, delegate { SaveCurrent(); });
@@ -754,9 +754,9 @@ namespace StroDeck
             Button pick = MakeButton("Pick icon", 100, delegate { PickIconImage(); });
             pick.Dock = DockStyle.Fill; pick.Margin = new Padding(4, 0, 0, 0); actions.Controls.Add(pick, 1, 1);
             t.Controls.Add(actions, 0, 13);
+            actions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lblNet = FieldLabel("Changes go live automatically");
             lblNet.Visible = false; card.Controls.Add(lblNet);
-            card.AutoScroll = true;
             t.AutoScroll = true;
             return host;
         }
