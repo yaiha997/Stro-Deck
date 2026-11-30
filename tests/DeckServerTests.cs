@@ -129,6 +129,14 @@ namespace StroDeck
                 Assert(publicState.Body.Contains("\"pages\":1"),
                     "the public deck state includes its page count");
 
+                Assert(publicState.Header("X-Frame-Options") == "DENY",
+                    "deck responses prevent framing");
+                foreach (string unsafePath in new string[] { "/bg/C%3Asecret.png", "/icons/%2e%2e%2fapp.ico", "/bg/server.key", "/icons/test.png%3Astream" })
+                {
+                    Response blocked = Request(server.Port, "GET", unsafePath, host, null, null, null, "");
+                    Assert(blocked.Status == 404, "unsafe media path is rejected: " + unsafePath);
+                }
+
                 Response videoRange = Request(server.Port, "GET", "/bg/range-test.mp4", host, null,
                     null, null, "", "bytes=2-5");
                 Assert(videoRange.Status == 206 &&

@@ -2,8 +2,8 @@
 <html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<meta name="theme-color" content="#000000">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c111a">
 <title>Stro-Deck</title>
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -232,6 +232,22 @@
     .player-bar,.player-times{max-width:460px}
     .player-ctrl{justify-content:center}
     .brand{display:none}
+  }
+  /* Premium dark slate, low-cost surfaces and accessible keyboard navigation. */
+  body{background:radial-gradient(ellipse at 50% 0%,#24384b 0%,#121c2b 38%,#0c111a 77%)}
+  .brand{color:#a7d9d2;letter-spacing:.24em;font-size:13px}
+  .date{color:#a8b7cb}
+  .tile{border-radius:19%;border-color:rgba(166,199,220,.22);
+    background:linear-gradient(155deg,rgba(39,57,76,.96),rgba(18,28,42,.93));
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+    box-shadow:0 8px 20px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.10)}
+  .tile .chip{background:rgba(115,224,201,.12);border-color:rgba(115,224,201,.30)}
+  .tile .lb{letter-spacing:.025em}
+  .now,.page-arrow{background:rgba(20,31,46,.94);-webkit-backdrop-filter:none;backdrop-filter:none}
+  button:focus-visible{outline:3px solid #73e0c9;outline-offset:3px}
+  @media (hover:hover) and (pointer:fine){.tile:hover{border-color:#73e0c9;transform:translateY(-2px)}}
+  @media (prefers-reduced-motion:reduce){
+    *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
   }
 </style>
 </head>

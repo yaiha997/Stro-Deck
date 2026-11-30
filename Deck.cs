@@ -174,7 +174,17 @@ namespace StroDeck
                 sb.AppendLine("b|" + B64E(b.Label) + "|" + B64E(b.Icon) + "|" + B64E(b.Color) + "|" +
                               B64E(b.Action) + "|" + B64E(b.Target));
             }
-            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, sb.ToString(), new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
         }
     }
 
@@ -631,6 +641,7 @@ namespace StroDeck
         readonly string secretPath;
         byte[] authKey;
         readonly object pairingLock = new object();
+        readonly Semaphore requestSlots = new Semaphore(64, 64);
         readonly Dictionary<string, int> pairingAttempts = new Dictionary<string, int>();
         const string AuthCookie = "strodeck_session";
         const int SessionLifetimeSeconds = 604800;
@@ -923,7 +934,21 @@ namespace StroDeck
                     if (!Running) break;
                     continue;
                 }
-                ThreadPool.QueueUserWorkItem(Handle, client);
+                if (!requestSlots.WaitOne(0))
+                {
+                    client.Close();
+                    continue;
+                }
+                TcpClient accepted = client;
+                if (!ThreadPool.QueueUserWorkItem(delegate(object ignored)
+                {
+                    try { Handle(accepted); }
+                    finally { requestSlots.Release(); }
+                }))
+                {
+                    accepted.Close();
+                    requestSlots.Release();
+                }
             }
         }
 
@@ -1017,6 +1042,7 @@ namespace StroDeck
                 using (client)
                 {
                     client.ReceiveTimeout = 8000;
+                    client.SendTimeout = 8000;
                     NetworkStream ns = client.GetStream();
                     MemoryStream ms = new MemoryStream();
                     byte[] buf = new byte[4096];
@@ -1026,7 +1052,7 @@ namespace StroDeck
                         int n = ns.Read(buf, 0, buf.Length);
                         if (n <= 0) return;
                         ms.Write(buf, 0, n);
-                        if (ms.Length > 1024 * 1024) return;
+                        if (ms.Length > 32768) { Send(ns, 413, "text/plain", Encoding.UTF8.GetBytes("header too large")); return; }
                         headerEnd = FindHeaderEnd(ms.GetBuffer(), (int)ms.Length);
                     }
                     byte[] data = ms.ToArray();
@@ -1048,6 +1074,11 @@ namespace StroDeck
                         if (c <= 0) continue;
                         string name = lines[i].Substring(0, c).Trim();
                         string value = lines[i].Substring(c + 1).Trim();
+                        if (headers.ContainsKey(name) || name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Send(ns, 400, "text/plain", Encoding.UTF8.GetBytes("unsupported or duplicate header"));
+                            return;
+                        }
                         headers[name] = value;
                         if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
                         {
@@ -1067,6 +1098,8 @@ namespace StroDeck
                         ms.Write(buf, 0, n);
                         data = ms.ToArray();
                     }
+                    if ((int)ms.Length - bodyStart < contentLength) return;
+                    if (!Running) return;
                     string body = "";
                     if (contentLength > 0)
                     {
@@ -1219,7 +1252,7 @@ namespace StroDeck
                     else if (method == "GET" && path.StartsWith("/bg/"))
                     {
                         string name = Uri.UnescapeDataString(path.Substring(4));
-                        if (name.Length == 0 || name.IndexOf("..") >= 0 || name.IndexOf('\\') >= 0 || name.IndexOf('/') >= 0)
+                        if (!IsSafeMediaName(name))
                         {
                             Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
@@ -1234,7 +1267,7 @@ namespace StroDeck
                     else if (method == "GET" && path.StartsWith("/icons/"))
                     {
                         string name = Uri.UnescapeDataString(path.Substring(7));
-                        if (name.Length == 0 || name.IndexOf("..") >= 0 || name.IndexOf('\\') >= 0 || name.IndexOf('/') >= 0)
+                        if (!IsSafeMediaName(name))
                         {
                             Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
@@ -1255,6 +1288,17 @@ namespace StroDeck
             {
                 LastError = "Request failed: " + ex.GetType().Name;
             }
+        }
+
+        static bool IsSafeMediaName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 255 ||
+                name.IndexOf("..", StringComparison.Ordinal) >= 0 ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                name.IndexOf(':') >= 0 || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 ||
+                name.EndsWith(".", StringComparison.Ordinal) || name.EndsWith(" ", StringComparison.Ordinal) ||
+                Path.IsPathRooted(name)) return false;
+            return MimeFor(name) != "application/octet-stream";
         }
 
         static string MimeFor(string fileName)
@@ -1412,6 +1456,9 @@ namespace StroDeck
             h.Append("Cache-Control: no-store\r\n");
             h.Append("X-Content-Type-Options: nosniff\r\n");
             h.Append("Referrer-Policy: no-referrer\r\n");
+            h.Append("X-Frame-Options: DENY\r\n");
+            if (contentType == "image/svg+xml")
+                h.Append("Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'\r\n");
             if (!string.IsNullOrEmpty(setCookie)) h.Append("Set-Cookie: ").Append(setCookie).Append("\r\n");
             h.Append("Connection: close\r\n\r\n");
             byte[] head = Encoding.ASCII.GetBytes(h.ToString());

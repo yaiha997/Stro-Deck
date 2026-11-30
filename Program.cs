@@ -34,8 +34,13 @@ namespace StroDeck
                     {
                         try
                         {
+                            string logDirectory = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Stro-Deck");
+                            System.IO.Directory.CreateDirectory(logDirectory);
+                            string logPath = System.IO.Path.Combine(logDirectory, "error.log");
+                            if (System.IO.File.Exists(logPath) && new System.IO.FileInfo(logPath).Length > 1024 * 1024)
+                                System.IO.File.Delete(logPath);
                             System.IO.File.AppendAllText(
-                                System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "error.log"),
+                                logPath,
                                     DateTime.Now.ToString("u") + "  " +
                                     Regex.Replace(e.Exception.ToString(), @"(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)", "[IPv4]") +
                                     Environment.NewLine);

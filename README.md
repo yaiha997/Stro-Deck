@@ -56,6 +56,8 @@ The setup saves your device addresses in your local MCP configuration. Keep that
 
 ## Security
 
+The desktop menu includes a network security reminder. Firewall setup requests access only on private profiles from the local subnet. The server restricts asset names and request sizes; the new Windows build runs without elevation by default and enables system DPI scaling. Do not expose the HTTP service on untrusted networks.
+
 Viewing the deck is available without pairing. Button actions and media controls require a paired session. The connection uses HTTP, so keep it on a trusted private network and avoid forwarding the port to the internet. To revoke all paired sessions, close Stro-Deck, delete `%LOCALAPPDATA%\Stro-Deck\server.key`, then restart the app.
 
 <details>
