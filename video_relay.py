@@ -67,9 +67,26 @@ def main():
                 raise RuntimeError("Unsupported upstream URL")
             args += ["-rw_timeout", "20000000", "-i", u]
         args += ["-map", "0:v:0"] + enc
-        run(args + ["-g", "75", "-sc_threshold", "0", "-f", "hls", "-hls_time", "3",
-                    "-hls_list_size", "8", "-hls_flags", "delete_segments+temp_file",
-                    "-hls_segment_filename", "seg%08d.ts", "index.m3u8"])
+        while not stopped():
+            try:
+                run(args + ["-g", "75", "-sc_threshold", "0", "-f", "hls", "-hls_time", "3",
+                            "-hls_list_size", "8", "-hls_start_number_source", "epoch",
+                            "-hls_flags", "delete_segments+temp_file+append_list+discont_start+omit_endlist",
+                            "-hls_segment_filename", "seg%08d.ts", "index.m3u8"])
+            except RuntimeError:
+                pass
+            if stopped():
+                return
+            time.sleep(5)
+            if not direct:
+                try:
+                    fresh = run(ytd + ["-f", f"b[height<={height}]/b", "-g", "--", source],
+                                capture=True, timeout=90).splitlines()
+                    if len(fresh) == len(urls) and all(u.startswith(("https://", "http://")) for u in fresh):
+                        args = [fresh[urls.index(a)] if a in urls else a for a in args]
+                        urls = fresh
+                except RuntimeError:
+                    pass
         return
     if direct:
         inp = source
