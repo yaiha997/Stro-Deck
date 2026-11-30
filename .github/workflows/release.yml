@@ -1,0 +1,35 @@
+name: Publish Windows release
+on:
+  push:
+    tags:
+      - 'v1.0.3'
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and validate
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_network_selection.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Network tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_deck_server.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Authorization tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+      - name: Publish v1.0.3
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $hash = (Get-FileHash .\release\Stro-Deck-v1.0.3.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Stro-Deck-v1.0.3.zip" | Set-Content -Encoding Ascii .\release\SHA256SUMS.txt
+          gh release create v1.0.3 .\release\Stro-Deck-v1.0.3.zip .\Stro-Deck.exe .\release\SHA256SUMS.txt --verify-tag --title "Stro-Deck v1.0.3" --notes-file RELEASE-v1.0.3.md --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }
