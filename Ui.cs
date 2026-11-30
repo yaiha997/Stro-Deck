@@ -7,17 +7,17 @@ namespace StroDeck
 {
     internal static class Theme
     {
-        public static readonly Color Bg = Color.FromArgb(12, 17, 26);
-        public static readonly Color PanelBg = Color.FromArgb(20, 28, 41);
-        public static readonly Color CardBg = Color.FromArgb(25, 35, 50);
-        public static readonly Color CardBg2 = Color.FromArgb(31, 43, 60);
+        public static readonly Color Bg = Color.FromArgb(16, 18, 22);
+        public static readonly Color PanelBg = Color.FromArgb(25, 29, 36);
+        public static readonly Color CardBg = Color.FromArgb(32, 37, 45);
+        public static readonly Color CardBg2 = Color.FromArgb(38, 44, 53);
         public static readonly Color Fg = Color.FromArgb(240, 244, 250);
         public static readonly Color Muted = Color.FromArgb(168, 183, 203);
         public static readonly Color Dim = Color.FromArgb(132, 149, 173);
-        public static readonly Color Accent = Color.FromArgb(115, 224, 201);
-        public static readonly Color AccentSoft = Color.FromArgb(147, 220, 207);
-        public static readonly Color Line = Color.FromArgb(52, 68, 89);
-        public static readonly Color Hover = Color.FromArgb(39, 55, 76);
+        public static readonly Color Accent = Color.FromArgb(131, 228, 212);
+        public static readonly Color AccentSoft = Color.FromArgb(170, 236, 224);
+        public static readonly Color Line = Color.FromArgb(58, 65, 76);
+        public static readonly Color Hover = Color.FromArgb(51, 61, 72);
         public static readonly Color Danger = Color.FromArgb(255, 106, 106);
 
         public static GraphicsPath Round(Rectangle r, int radius)
@@ -44,7 +44,7 @@ namespace StroDeck
     {
         public Color FillColor = Theme.PanelBg;
         public Color BorderColor = Theme.Line;
-        public int Radius = 13;
+        public int Radius = 18;
 
         public CardPanel()
         {
@@ -179,7 +179,7 @@ namespace StroDeck
             if (Width < 8 || Height < 8) return;
             Rectangle r = new Rectangle(1, 1, Width - 3, Height - 3);
             using (GraphicsPath path = Theme.Round(r, 16))
-            using (LinearGradientBrush fill = new LinearGradientBrush(r, hovered ? Theme.Hover : BackColor, Theme.PanelBg, 120f))
+            using (LinearGradientBrush fill = new LinearGradientBrush(r, hovered ? Theme.Hover : BackColor, Theme.CardBg, 90f))
             using (Pen border = new Pen(FlatAppearance.BorderColor, FlatAppearance.BorderSize))
             {
                 g.FillPath(fill, path); g.DrawPath(border, path);
@@ -303,8 +303,8 @@ namespace StroDeck
 
     internal class DarkMenuColors : ProfessionalColorTable
     {
-        static readonly Color MenuBg = Color.FromArgb(25, 35, 50);
-        static readonly Color Sel = Color.FromArgb(39, 55, 76);
+        static readonly Color MenuBg = Color.FromArgb(32, 37, 45);
+        static readonly Color Sel = Color.FromArgb(51, 61, 72);
 
         public override Color ToolStripDropDownBackground { get { return MenuBg; } }
         public override Color ImageMarginGradientBegin { get { return MenuBg; } }
@@ -315,13 +315,13 @@ namespace StroDeck
         public override Color MenuItemSelected { get { return Sel; } }
         public override Color MenuItemSelectedGradientBegin { get { return Sel; } }
         public override Color MenuItemSelectedGradientEnd { get { return Sel; } }
-        public override Color MenuItemPressedGradientBegin { get { return Color.FromArgb(52, 68, 89); } }
-        public override Color MenuItemPressedGradientEnd { get { return Color.FromArgb(52, 68, 89); } }
+        public override Color MenuItemPressedGradientBegin { get { return Color.FromArgb(58, 65, 76); } }
+        public override Color MenuItemPressedGradientEnd { get { return Color.FromArgb(58, 65, 76); } }
         public override Color ButtonSelectedHighlight { get { return Sel; } }
         public override Color ButtonSelectedGradientBegin { get { return Sel; } }
         public override Color ButtonSelectedGradientEnd { get { return Sel; } }
-        public override Color ButtonPressedGradientBegin { get { return Color.FromArgb(52, 68, 89); } }
-        public override Color ButtonPressedGradientEnd { get { return Color.FromArgb(52, 68, 89); } }
+        public override Color ButtonPressedGradientBegin { get { return Color.FromArgb(58, 65, 76); } }
+        public override Color ButtonPressedGradientEnd { get { return Color.FromArgb(58, 65, 76); } }
         public override Color SeparatorDark { get { return Color.FromArgb(40, 40, 50); } }
         public override Color SeparatorLight { get { return Color.FromArgb(55, 55, 66); } }
         public override Color CheckBackground { get { return Sel; } }
