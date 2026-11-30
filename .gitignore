@@ -2,3 +2,5 @@
 /installer/output/
 
 release/
+__pycache__/
+*.pyc

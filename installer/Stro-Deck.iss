@@ -1,5 +1,5 @@
 #define AppName "Stro-Deck"
-#define AppVersion "1.0.2"
+#define AppVersion "1.0.3"
 #define SourceDir AddBackslash(SourcePath) + ".."
 
 [Setup]
@@ -24,6 +24,10 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 Name: "startup"; Description: "Start Stro-Deck when I sign in to Windows (in the system tray)"; GroupDescription: "Startup:"; Flags: unchecked
 
 [Files]
+Source: "{#SourceDir}\video_relay.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\hls.light.min.js"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\hls.LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\setup-video.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\Stro-Deck.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\System.Runtime.WindowsRuntime.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\icons\*"; DestDir: "{app}\icons"; Flags: ignoreversion recursesubdirs createallsubdirs

@@ -1,89 +1,90 @@
+<div align="center">
+
+<img src="app-256.png" width="90" alt="Stro-Deck logo">
+
 # Stro-Deck
+**Your Windows PC. One touch away.**
 
-Stro-Deck turns a phone or tablet browser into a customizable control panel for your Windows PC. Set up buttons in the desktop app, then use them over your local network to open apps and sites, trigger shortcuts, or control Spotify and other Windows media sessions.
+A lightweight, local-first control surface for phones, tablets and smart displays.
 
-[Download v1.0.2](https://github.com/yaiha997/Stro-Deck/releases/tag/v1.0.2) · [بالعربي](#بالعربي)
+[Download v1.0.3](https://github.com/yaiha997/Stro-Deck/releases/tag/v1.0.3) | [All releases](https://github.com/yaiha997/Stro-Deck/releases)
 
-![Stro-Deck desktop editor with the button grid and action settings](docs/images/stro-deck-desktop-app-redacted.png)
+</div>
 
-## Quick start
+![Stro-Deck v1.0.3 desktop editor](docs/images/stro-deck-desktop-app-redacted.png)
 
-1. Unzip the release and run `Stro-Deck.exe` on Windows.
-2. Select **Copy link** and open the link on a device connected to the same local network.
-3. Tap a button and enter the 8-digit pairing code shown in the Windows app.
+## What's new in v1.0.3
 
-If Windows Firewall asks, allow access on your trusted private network.
+| Feature | What it does |
+| --- | --- |
+| Redesigned Windows workspace | Integrated window controls, sidebar, shortcut grid and dedicated tile inspector |
+| Responsive web deck | Lightweight cards, numbered pages, touch navigation and fewer expensive visual effects |
+| Touch pairing | Enter the eight-digit code using the on-screen keypad; no physical keyboard required |
+| Silent video backgrounds | Use supported public YouTube, Twitch or direct video URLs; select 360p, 480p or 720p |
+| Fullscreen video mode | Hide the deck and show only video; cached clips loop without audio |
+| Local media relay | The Windows PC prepares media; display devices load it over the LAN |
+| Security improvements | Private-network firewall scope, bounded requests, safe asset paths and atomic configuration writes |
 
-## Make it yours
+## See it in action
 
-- Edit buttons to open apps, files, and sites, run CMD or PowerShell commands, or send keyboard and media shortcuts.
-- Organize buttons across up to four pages. Swipe between pages on the touch display.
-- Use an image, GIF, or video as the background. H.264 MP4 works across the widest range of devices.
-- Tap the now-playing banner for track details, artwork, and playback controls. Pair the browser first.
+| Touch dashboard | Touch pairing |
+| --- | --- |
+| ![Responsive web dashboard](docs/images/stro-deck-multi-page-grid.png) | ![On-screen numeric keypad](docs/images/stro-deck-pairing.png) |
 
-<table>
-  <tr>
-    <th>Touch display</th>
-    <th>Now playing</th>
-  </tr>
-  <tr>
-    <td><img src="docs/images/stro-deck-video-display.png" alt="Touch deck with shortcut tiles and a video background"></td>
-    <td><img src="docs/images/spotify-now-playing.jpg" alt="Spotify track details and playback controls"></td>
-  </tr>
-</table>
+| Video display settings | Background preview |
+| --- | --- |
+| ![Video settings](docs/images/stro-deck-video-settings.png) | ![Background behind shortcuts](docs/images/stro-deck-video-display.png) |
 
-[See the multi-page layout](docs/images/stro-deck-multi-page-grid.png)
+![Fullscreen media controls (demonstration data)](docs/images/spotify-now-playing.jpg)
 
-## Google Nest Hub
+Screenshots show the current application with demonstration settings, not a user's private network or media library.
 
-The Hub can display your deck through Google Cast. Use a paired phone or tablet for touch controls.
+## Get started
 
-<details>
-<summary>Set up casting with Antigravity</summary>
+1. Download the Windows ZIP from [Releases](https://github.com/yaiha997/Stro-Deck/releases), extract it to a writable folder, and run **Stro-Deck.exe**.
+2. Use the desktop editor to customize your shortcuts. Select **Copy link** and open it on a device connected to the same trusted local network.
+3. Tap a shortcut to pair the browser. Open **Settings** in the Windows app for the eight-digit pairing code; use the on-screen keypad or keyboard.
+4. If needed, permit the app through Windows Firewall on a **private** network only.
 
-1. Connect the Windows PC and Hub to the same network. Start Stro-Deck and select **Copy link**.
-2. With Python 3 installed, run this in PowerShell from the Stro-Deck folder. Replace the example addresses with your Hub IP and the copied deck URL.
+The basic deck requires Windows and .NET Framework 4.x. The optional online video feature requires Python 3 (with the Windows launcher), yt-dlp and FFmpeg on the PC's PATH.
 
-   ```powershell
-   powershell -ExecutionPolicy Bypass -File .\setup_mcp.ps1 -HubIp 192.0.2.20 -DeckUrl http://192.0.2.10:8090/
-   ```
+## Control your PC
 
-3. Reload MCP servers in Antigravity. Run `hub_status` to check the connection and `cast_site` to show the deck.
+- Launch applications, folders and websites; send key combinations and media controls.
+- Configure labels, icons, colors and actions; arrange up to four pages.
+- View Windows media sessions, including compatible Spotify playback, artwork and track controls. Fullscreen Now Playing uses the current album cover as a softly shaded backdrop.
+- Use local images, GIFs or video backgrounds, adjust background position and clock style.
+- Start with Windows or minimize to the system tray. Closing the window hides it to the tray; choose Quit to stop the service.
+- Display the deck on supported Google Cast devices. Actual support depends on the receiver, firmware and network.
 
-The setup saves your device addresses in your local MCP configuration. Keep that file private. For manual WebView debugging on supported devices, see [hub-check.ps1](hub-check.ps1) and [hub-push.ps1](hub-push.ps1).
+## Silent online video
 
-</details>
+Install the optional tools once from the extracted folder:
 
-## Security
+```powershell
+powershell -ExecutionPolicy Bypass -File .\setup-video.ps1
+```
 
-Viewing the deck is available without pairing. Button actions and media controls require a paired session. The connection uses HTTP, so keep it on a trusted private network and avoid forwarding the port to the internet. To revoke all paired sessions, close Stro-Deck, delete `%LOCALAPPDATA%\Stro-Deck\server.key`, then restart the app.
+Open **Video display** in the desktop sidebar, paste a supported public URL, choose quality and either **Video background behind deck** or **Fullscreen video only**, then select **Play video**. Select **Stop video** to return to the normal background.
 
-<details>
-<summary>Build and test on Windows</summary>
+360p is useful for slower displays, 480p is the default, and 720p is intended for capable devices. The PC caches supported on-demand clips and serves a silent H.264 MP4; supported live streams use HLS. Playback remains subject to the source, codecs, network and browser capabilities. Cached clips repeat continuously while the display and application are active. Supported live streams retry after interruptions. Initial preparation may take time. Protected/private media and arbitrary websites are not guaranteed. Only play content you have permission to use. The feature does not bypass DRM or login restrictions.
 
-From PowerShell, with the .NET Framework C# compiler available:
+## Security and privacy
+
+Stro-Deck is intended for a trusted private LAN, not the public internet. The local server uses HTTP, not encrypted HTTPS. Viewing the deck and selected video is available on the LAN; actions require an eight-digit pairing code and session cookie. Do not expose the port through your router. Keep pairing codes, local configurations and server keys private. To revoke paired sessions, quit the app, delete `%LOCALAPPDATA%\Stro-Deck\server.key` and restart.
+
+## Build and test
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\test_network_selection.ps1
 powershell -ExecutionPolicy Bypass -File .\test_deck_server.ps1
+powershell -ExecutionPolicy Bypass -File .\package-release.ps1
 ```
 
-Use [build-installer.ps1](build-installer.ps1) with Inno Setup 6 for a Windows installer. After MCP setup, run `py -3 .\test_mcp_stdio.py` to check the MCP connection locally with a mock Cast command.
+Use Inno Setup 6 with `build-installer.ps1` for an optional installer. For Google Cast/MCP setup see [setup_mcp.ps1](setup_mcp.ps1) and [hub-check.ps1](hub-check.ps1). The HLS player is bundled with its license in [hls.LICENSE.txt](hls.LICENSE.txt).
 
-</details>
 
-## بالعربي
+## Roadmap
 
-Stro-Deck يحوّل متصفح الجوال أو التابلت إلى لوحة تحكم لكمبيوتر ويندوز. رتّب الأزرار من برنامج ويندوز عشان تفتح تطبيقات ومواقع، تشغّل اختصارات، أو تتحكم في Spotify.
-
-1. [نزّل الإصدار](https://github.com/yaiha997/Stro-Deck/releases/tag/v1.0.2)، فك الضغط، وشغّل `Stro-Deck.exe`.
-2. اضغط **Copy link** وافتح الرابط على جهاز متصل بنفس الشبكة.
-3. اضغط أي زر وأدخل رمز الاقتران المكوّن من 8 أرقام من برنامج ويندوز.
-
-استخدمه على شبكة خاصة تثق فيها. تقدر تعرض اللوحة على Nest Hub وتستخدم الجوال للتحكم.
-
-## Share Stro-Deck
-
-[Share captions in English and Arabic](docs/promotion.md)
-
+Ideas under consideration: per-device profiles, QR pairing, secure session management, adaptive streaming quality, an import/export wizard, and an optional plugin API. These are planned ideas, not shipped features.

@@ -31,6 +31,10 @@ namespace StroDeck
         public int Pages = 1;
         public string Title = "STRO-DECK";
         public string Background = "";
+        public string VideoUrl = "";
+        public int VideoHeight = 480;
+        public bool VideoEnabled = false;
+        public bool VideoOnly = false;
         public string BackgroundPos = "center";
         public string ClockStyle = "bold";
         public string ClockFormat = "24";
@@ -41,6 +45,7 @@ namespace StroDeck
 
         public void Normalize()
         {
+            if (VideoHeight != 360 && VideoHeight != 480 && VideoHeight != 720) VideoHeight = 480;
             if (Cols < 1) Cols = 1;
             if (Cols > 8) Cols = 8;
             if (Rows < 1) Rows = 1;
@@ -125,6 +130,10 @@ namespace StroDeck
                     else if (line.StartsWith("castip=")) c.CastIp = B64D(line.Substring(7));
                     else if (line.StartsWith("caston=")) c.CastOn = line.Substring(7).Trim() == "1";
                     else if (line.StartsWith("starttray=")) c.StartInTray = line.Substring(10).Trim() == "1";
+                    else if (line.StartsWith("videourl=")) c.VideoUrl = B64D(line.Substring(9));
+                    else if (line.StartsWith("videoheight=")) c.VideoHeight = ParseInt(line.Substring(12), 480);
+                    else if (line.StartsWith("videoonly=")) c.VideoOnly = line.Substring(10) == "1";
+                    else if (line.StartsWith("videoenabled=")) c.VideoEnabled = line.Substring(13) == "1";
                     else if (line.StartsWith("bg=")) c.Background = B64D(line.Substring(3));
                     else if (line.StartsWith("b|"))
                     {
@@ -163,6 +172,10 @@ namespace StroDeck
             sb.AppendLine("pages=" + c.Pages.ToString(CultureInfo.InvariantCulture));
             sb.AppendLine("title=" + B64E(c.Title));
             sb.AppendLine("bg=" + B64E(c.Background));
+            sb.AppendLine("videourl=" + B64E(c.VideoUrl));
+            sb.AppendLine("videoheight=" + c.VideoHeight);
+            sb.AppendLine("videoenabled=" + (c.VideoEnabled ? "1" : "0"));
+            sb.AppendLine("videoonly=" + (c.VideoOnly ? "1" : "0"));
             sb.AppendLine("bgpos=" + B64E(c.BackgroundPos));
             sb.AppendLine("clock=" + B64E(c.ClockStyle));
             sb.AppendLine("clockfmt=" + B64E(c.ClockFormat));
@@ -174,7 +187,108 @@ namespace StroDeck
                 sb.AppendLine("b|" + B64E(b.Label) + "|" + B64E(b.Icon) + "|" + B64E(b.Color) + "|" +
                               B64E(b.Action) + "|" + B64E(b.Target));
             }
-            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+            string temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temp, sb.ToString(), new UTF8Encoding(false));
+                if (File.Exists(path)) File.Replace(temp, path, null);
+                else File.Move(temp, path);
+            }
+            finally
+            {
+                if (File.Exists(temp)) File.Delete(temp);
+            }
+        }
+    }
+
+    // Only the local Windows editor can configure the relay; HTTP serves selected media only.
+    internal static class VideoRelay
+    {
+        static readonly object Sync = new object();
+        static string id = "", folder = "";
+        static Process worker;
+        static readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Stro-Deck", "video");
+        public static bool ValidUrl(string text)
+        {
+            Uri u;
+            return text != null && text.Length <= 4096 && Uri.TryCreate(text, UriKind.Absolute, out u) &&
+                (u.Scheme == "https" || u.Scheme == "http") && string.IsNullOrEmpty(u.UserInfo) && !u.IsLoopback;
+        }
+        public static void Start(string url, int height)
+        {
+            if (!ValidUrl(url)) throw new ArgumentException("Enter a public HTTP or HTTPS video URL.");
+            lock (Sync)
+            {
+                Stop();
+                id = Guid.NewGuid().ToString("N"); folder = Path.Combine(root, id);
+                Directory.CreateDirectory(folder);
+                File.WriteAllText(Path.Combine(folder, "source.txt"), url, new UTF8Encoding(false));
+                string helper = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "video_relay.py");
+                try
+                {
+                    if (!File.Exists(helper)) throw new FileNotFoundException("Video helper missing");
+                    ProcessStartInfo psi = new ProcessStartInfo("py.exe",
+                        "-3 \"" + helper + "\" \"" + folder + "\" " + height.ToString(CultureInfo.InvariantCulture) + " " + Process.GetCurrentProcess().Id);
+                    psi.UseShellExecute = false; psi.CreateNoWindow = true;
+                    worker = Process.Start(psi);
+                }
+                catch { File.WriteAllText(Path.Combine(folder, "error.txt"), "Video helper unavailable"); }
+            }
+        }
+        public static void Stop()
+        {
+            lock (Sync)
+            {
+                string old = folder;
+                if (worker != null)
+                {
+                    try
+                    {
+                        if (!worker.HasExited)
+                        {
+                            File.WriteAllText(Path.Combine(old, "stop.txt"), "");
+                            if (!worker.WaitForExit(1400))
+                            {
+                                using (Process kill = Process.Start(new ProcessStartInfo("taskkill.exe", "/PID " + worker.Id + " /T /F") { UseShellExecute = false, CreateNoWindow = true }))
+                                    if (kill != null) kill.WaitForExit(1200);
+                            }
+                        }
+                    }
+                    catch { }
+                    worker.Dispose(); worker = null;
+                }
+                folder = ""; id = "";
+                try { if (old.Length != 0) Directory.Delete(old, true); } catch { }
+            }
+        }
+        public static string State(out string streamId)
+        {
+            lock (Sync)
+            {
+                streamId = id;
+                if (id.Length == 0) return "off";
+                if (File.Exists(Path.Combine(folder, "error.txt"))) return "error";
+                if (File.Exists(Path.Combine(folder, "ready.mp4"))) return "vod";
+                if (File.Exists(Path.Combine(folder, "index.m3u8"))) return "live";
+                try { if (worker == null || worker.HasExited) return "error"; } catch { return "error"; }
+                return "starting";
+            }
+        }
+        public static bool TryFile(string path, out string file, out string mime)
+        {
+            file = ""; mime = "";
+            lock (Sync)
+            {
+                string prefix = "/video/" + id + "/";
+                if (id.Length == 0 || !path.StartsWith(prefix, StringComparison.Ordinal)) return false;
+                string name = path.Substring(prefix.Length);
+                if (name == "ready.mp4") mime = "video/mp4";
+                else if (name == "index.m3u8") mime = "application/vnd.apple.mpegurl";
+                else if (System.Text.RegularExpressions.Regex.IsMatch(name, @"\Aseg[0-9]{6,12}\.ts\z")) mime = "video/mp2t";
+                else return false;
+                file = Path.Combine(folder, name);
+                return File.Exists(file);
+            }
         }
     }
 
@@ -631,6 +745,7 @@ namespace StroDeck
         readonly string secretPath;
         byte[] authKey;
         readonly object pairingLock = new object();
+        readonly Semaphore requestSlots = new Semaphore(64, 64);
         readonly Dictionary<string, int> pairingAttempts = new Dictionary<string, int>();
         const string AuthCookie = "strodeck_session";
         const int SessionLifetimeSeconds = 604800;
@@ -923,7 +1038,21 @@ namespace StroDeck
                     if (!Running) break;
                     continue;
                 }
-                ThreadPool.QueueUserWorkItem(Handle, client);
+                if (!requestSlots.WaitOne(0))
+                {
+                    client.Close();
+                    continue;
+                }
+                TcpClient accepted = client;
+                if (!ThreadPool.QueueUserWorkItem(delegate(object ignored)
+                {
+                    try { Handle(accepted); }
+                    finally { requestSlots.Release(); }
+                }))
+                {
+                    accepted.Close();
+                    requestSlots.Release();
+                }
             }
         }
 
@@ -961,6 +1090,9 @@ namespace StroDeck
             sb.Append("\",\"cols\":").Append(c.Cols);
             sb.Append(",\"rows\":").Append(c.Rows);
             sb.Append(",\"pages\":").Append(c.Pages);
+            string streamId; string videoMode = VideoRelay.State(out streamId);
+            sb.Append(",\"videoMode\":\"").Append(videoMode).Append("\",\"videoId\":\"").Append(streamId).Append("\"");
+            sb.Append(",\"videoOnly\":").Append(c.VideoOnly ? "true" : "false");
             sb.Append(",\"buttons\":[");
             for (int i = 0; i < c.Buttons.Count; i++)
             {
@@ -1017,6 +1149,7 @@ namespace StroDeck
                 using (client)
                 {
                     client.ReceiveTimeout = 8000;
+                    client.SendTimeout = 8000;
                     NetworkStream ns = client.GetStream();
                     MemoryStream ms = new MemoryStream();
                     byte[] buf = new byte[4096];
@@ -1026,7 +1159,7 @@ namespace StroDeck
                         int n = ns.Read(buf, 0, buf.Length);
                         if (n <= 0) return;
                         ms.Write(buf, 0, n);
-                        if (ms.Length > 1024 * 1024) return;
+                        if (ms.Length > 32768) { Send(ns, 413, "text/plain", Encoding.UTF8.GetBytes("header too large")); return; }
                         headerEnd = FindHeaderEnd(ms.GetBuffer(), (int)ms.Length);
                     }
                     byte[] data = ms.ToArray();
@@ -1048,6 +1181,11 @@ namespace StroDeck
                         if (c <= 0) continue;
                         string name = lines[i].Substring(0, c).Trim();
                         string value = lines[i].Substring(c + 1).Trim();
+                        if (headers.ContainsKey(name) || name.Equals("Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
+                        {
+                            Send(ns, 400, "text/plain", Encoding.UTF8.GetBytes("unsupported or duplicate header"));
+                            return;
+                        }
                         headers[name] = value;
                         if (name.Equals("Content-Length", StringComparison.OrdinalIgnoreCase))
                         {
@@ -1067,6 +1205,8 @@ namespace StroDeck
                         ms.Write(buf, 0, n);
                         data = ms.ToArray();
                     }
+                    if ((int)ms.Length - bodyStart < contentLength) return;
+                    if (!Running) return;
                     string body = "";
                     if (contentLength > 0)
                     {
@@ -1083,6 +1223,19 @@ namespace StroDeck
                     else if (method == "GET" && (path == "/" || path == "/index.html" || path == "/deck"))
                     {
                         Send(ns, 200, "text/html; charset=utf-8", html);
+                    }
+                    else if (method == "GET" && path == "/vendor/hls.js")
+                    {
+                        string lib = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hls.light.min.js");
+                        if (File.Exists(lib)) Send(ns, 200, "application/javascript; charset=utf-8", File.ReadAllBytes(lib));
+                        else Send(ns, 404, "text/plain", Encoding.UTF8.GetBytes("HLS library not installed"));
+                    }
+                    else if (method == "GET" && path.StartsWith("/video/", StringComparison.Ordinal))
+                    {
+                        string file, mime;
+                        if (VideoRelay.TryFile(path, out file, out mime))
+                            SendFile(ns, file, mime, headers.ContainsKey("Range") ? headers["Range"] : null);
+                        else Send(ns, 404, "text/plain", Encoding.UTF8.GetBytes("Video is not ready"));
                     }
                     else if (method == "GET" && path == "/api/state")
                     {
@@ -1219,7 +1372,7 @@ namespace StroDeck
                     else if (method == "GET" && path.StartsWith("/bg/"))
                     {
                         string name = Uri.UnescapeDataString(path.Substring(4));
-                        if (name.Length == 0 || name.IndexOf("..") >= 0 || name.IndexOf('\\') >= 0 || name.IndexOf('/') >= 0)
+                        if (!IsSafeMediaName(name))
                         {
                             Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
@@ -1234,7 +1387,7 @@ namespace StroDeck
                     else if (method == "GET" && path.StartsWith("/icons/"))
                     {
                         string name = Uri.UnescapeDataString(path.Substring(7));
-                        if (name.Length == 0 || name.IndexOf("..") >= 0 || name.IndexOf('\\') >= 0 || name.IndexOf('/') >= 0)
+                        if (!IsSafeMediaName(name))
                         {
                             Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
@@ -1255,6 +1408,17 @@ namespace StroDeck
             {
                 LastError = "Request failed: " + ex.GetType().Name;
             }
+        }
+
+        static bool IsSafeMediaName(string name)
+        {
+            if (string.IsNullOrEmpty(name) || name.Length > 255 ||
+                name.IndexOf("..", StringComparison.Ordinal) >= 0 ||
+                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
+                name.IndexOf(':') >= 0 || name.IndexOf('/') >= 0 || name.IndexOf('\\') >= 0 ||
+                name.EndsWith(".", StringComparison.Ordinal) || name.EndsWith(" ", StringComparison.Ordinal) ||
+                Path.IsPathRooted(name)) return false;
+            return MimeFor(name) != "application/octet-stream";
         }
 
         static string MimeFor(string fileName)
@@ -1280,7 +1444,7 @@ namespace StroDeck
 
         static void SendFile(NetworkStream ns, string file, string mime, string rangeHeader)
         {
-            using (FileStream stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read,
+            using (FileStream stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete,
                 65536, FileOptions.SequentialScan))
             {
                 long length = stream.Length;
@@ -1412,6 +1576,9 @@ namespace StroDeck
             h.Append("Cache-Control: no-store\r\n");
             h.Append("X-Content-Type-Options: nosniff\r\n");
             h.Append("Referrer-Policy: no-referrer\r\n");
+            h.Append("X-Frame-Options: DENY\r\n");
+            if (contentType == "image/svg+xml")
+                h.Append("Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'\r\n");
             if (!string.IsNullOrEmpty(setCookie)) h.Append("Set-Cookie: ").Append(setCookie).Append("\r\n");
             h.Append("Connection: close\r\n\r\n");
             byte[] head = Encoding.ASCII.GetBytes(h.ToString());
