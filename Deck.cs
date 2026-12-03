@@ -742,6 +742,10 @@ namespace StroDeck
         static readonly Semaphore StreamSlots=new Semaphore(4,4);
         static string display;
         static byte[] cached;
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc,int mode);
+        [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dest,int x,int y,int w,int h,IntPtr src,int sx,int sy,int sw,int sh,uint rop);
         [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
         [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
         [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
@@ -762,27 +766,31 @@ namespace StroDeck
             lock(CaptureSync)
             {
                 if(!active)return null;
-                if(cached!=null&&(DateTime.UtcNow-lastFrame).TotalMilliseconds<33.33)return cached;
+                if(cached!=null&&(DateTime.UtcNow-lastFrame).TotalMilliseconds<30)return cached;
                 DateTime captureStarted=DateTime.UtcNow;
                 Screen s=Selected();if(s==null)return null;
                 Rectangle r=s.Bounds;
                 if(r.Width<1||r.Height<1||r.Width>10000||r.Height>10000)return null;
                 try{
-                    using(Bitmap source=new Bitmap(r.Width,r.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
-                    using(Graphics g=Graphics.FromImage(source))
+                    double ratio=Math.Min(1.0,Math.Min((double)maxWidth/r.Width,(double)maxHeight/r.Height));
+                    int width=Math.Max(1,(int)(r.Width*ratio)),height=Math.Max(1,(int)(r.Height*ratio));
+                    using(Bitmap scaled=new Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                    using(Graphics g=Graphics.FromImage(scaled))
+                    using(MemoryStream stream=new MemoryStream())
                     {
-                        g.CopyFromScreen(r.Location,Point.Empty,r.Size);
-                        double ratio=Math.Min(1.0,Math.Min((double)maxWidth/r.Width,(double)maxHeight/r.Height));
-                        using(Bitmap scaled=new Bitmap(source,new Size(Math.Max(1,(int)(r.Width*ratio)),Math.Max(1,(int)(r.Height*ratio)))))
-                        using(MemoryStream stream=new MemoryStream())
-                        {
-                            System.Drawing.Imaging.ImageCodecInfo jpeg=null;
-                            foreach(System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders())if(c.MimeType=="image/jpeg")jpeg=c;
-                            if(jpeg==null)return null;
-                            using(System.Drawing.Imaging.EncoderParameters p=new System.Drawing.Imaging.EncoderParameters(1))
-                            {p.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,82L);scaled.Save(stream,jpeg,p);}
-                            if(!active)return null;cached=stream.ToArray();lastFrame=captureStarted;Interlocked.Increment(ref frameSequence);return cached;
-                        }
+                        IntPtr from=GetDC(IntPtr.Zero),to=IntPtr.Zero;
+                        try{
+                            if(from==IntPtr.Zero)return null;
+                            to=g.GetHdc();
+                            SetStretchBltMode(to,3);
+                            if(!StretchBlt(to,0,0,width,height,from,r.Left,r.Top,r.Width,r.Height,0x00CC0020))return null;
+                        }finally{if(to!=IntPtr.Zero)g.ReleaseHdc(to);if(from!=IntPtr.Zero)ReleaseDC(IntPtr.Zero,from);}
+                        System.Drawing.Imaging.ImageCodecInfo jpeg=null;
+                        foreach(System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders())if(c.MimeType=="image/jpeg")jpeg=c;
+                        if(jpeg==null)return null;
+                        using(System.Drawing.Imaging.EncoderParameters p=new System.Drawing.Imaging.EncoderParameters(1))
+                        {p.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,82L);scaled.Save(stream,jpeg,p);}
+                        if(!active)return null;cached=stream.ToArray();lastFrame=captureStarted;Interlocked.Increment(ref frameSequence);return cached;
                     }
                 }catch{return null;}
             }
