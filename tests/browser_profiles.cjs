@@ -29,14 +29,14 @@ const server=http.createServer((req,res)=>{
   try{
     const context=await browser.newContext({viewport:{width:1024,height:600},hasTouch:true});
     const errors=[];
-    async function page(url){let p=await context.newPage();p.on('pageerror',e=>errors.push(String(e)));await p.goto(base+url);await p.locator('.tile').first().waitFor({state:'attached'});return p;}
+    async function page(url){let p=await context.newPage();p.on('pageerror',e=>errors.push(String(e)));await p.goto(base+url);await p.locator('.page .tile').first().waitFor({state:'attached'});return p;}
     const a=await page('?profile=A&cols=3&rows=2&theme=ocean');
     assert.equal(await a.locator('.page').count(),4);
     assert.equal(await a.locator('.page').first().locator('.tile').count(),6);
     assert.equal(await a.locator('body').evaluate(e=>e.classList.contains('profile-ocean')),true);
     await a.locator('#profileButton').tap();await a.locator('#profileCols').tap();await a.locator('[data-pref="cols"][data-value="4"]').tap();
     assert.equal(await a.locator('.page').first().locator('.tile').count(),8);
-    await a.locator('#profileClose').tap();await a.reload();await a.locator('.tile').first().waitFor();
+    await a.locator('#profileClose').tap();await a.reload();await a.locator('.page .tile').first().waitFor();
     assert.equal(await a.locator('.page').first().locator('.tile').count(),8);
     const b=await page('?profile=B&cols=2&rows=2&theme=warm');
     assert.equal(await b.locator('.page').first().locator('.tile').count(),4);
