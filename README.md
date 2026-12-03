@@ -37,7 +37,7 @@ The following screenshots use demonstration data, not private device details.
 | **Display profiles** | **Precision Trackpad** |
 | ![Profiles](docs/images/profiles-v104.png) | ![Trackpad](docs/images/trackpad-v104.png) |
 | **Touch pairing** | **Screen Sharing** |
-| ![Pairing](docs/images/pairing-v104.png) | ![Screen sharing](docs/images/screen-v104.png) |
+| ![Pairing](docs/images/pairing-v104.png) | ![Screen sharing concept with Windows and touch control](docs/images/screen-v104.png)<br>Illustrative screen-sharing preview |
 
 ## Getting started
 
