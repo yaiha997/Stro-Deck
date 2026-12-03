@@ -50,7 +50,8 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 @media(max-height:430px) and (min-width:561px){header{height:58px}.viewport{top:58px;bottom:47px}.clock .t{font-size:25px}.date{font-size:9px}.pair-shell{padding:14px;gap:15px}.keypad button{height:40px}.pair-panel h1{font-size:23px}}
 @media(prefers-reduced-motion:reduce){.track{transition:none}}
 #relayLayer{position:fixed;inset:0;z-index:1;pointer-events:none;background:#000}#relayLayer[hidden]{display:none}#relayVideo{width:100%;height:100%;object-fit:cover}#relayShade{position:absolute;inset:0;background:rgba(9,12,17,.28)}body.relay-active .bg-media,body.relay-active .bg-shade{visibility:hidden}body.relay-active .tile{background:rgba(24,28,35,.76)}body.relay-only #relayShade{display:none}body.relay-only header,body.relay-only .viewport,body.relay-only .dots,body.relay-only .page-arrow{visibility:hidden}
-#profileButton{background:#252b34;border:1px solid #414954;color:var(--text);border-radius:10px;padding:9px 12px;font-size:12px;min-height:38px}#profileMenu{position:fixed;top:12px;left:12px;z-index:58;width:min(290px,90vw);background:#1c222b;border:1px solid #495362;border-radius:16px;padding:14px;display:grid;gap:8px}#profileMenu[hidden],#monitorView[hidden]{display:none}#profileMenu button{background:#2b333e;border:1px solid #495362;border-radius:9px;padding:10px;font-size:14px;text-align:left}#monitorView{position:fixed;inset:88px 14px 14px;z-index:4;background:#101216;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(70px,1fr);gap:12px;overflow:auto}#monitorView article{border:1px solid #343a45;border-radius:16px;background:#191d24;padding:16px;display:flex;flex-direction:column;justify-content:center}#monitorView strong{font-size:clamp(20px,5vw,42px);color:#83e4d4}#monitorView small{color:#a0aab9}body.monitor-mode .viewport,body.monitor-mode .dots,body.monitor-mode .page-arrow{visibility:hidden}body.low-mode .player-glow,body.low-mode .bg-media,body.low-mode .bg-shade{display:none}body.low-mode .track{transition:none}body.relay-only #profileButton{visibility:visible;position:fixed;left:12px;top:12px;z-index:56}body.relay-only header{visibility:visible;pointer-events:none}body.relay-only header>*:not(#profileButton){visibility:hidden}body.relay-only #profileButton{pointer-events:auto}body.player-open #monitorView,body.player-open #profileButton{visibility:hidden}body.pairing #monitorView,body.pairing #profileButton{visibility:hidden}
+#profileButton{background:#252b34;border:1px solid #414954;color:var(--text);border-radius:10px;padding:9px 12px;font-size:12px;min-height:38px}#profileMenu{position:fixed;top:12px;left:12px;z-index:58;width:min(290px,90vw);max-height:calc(100vh - 24px);overflow:auto;background:#1c222b;border:1px solid #495362;border-radius:16px;padding:14px;display:grid;gap:8px}#profileMenu[hidden],#monitorView[hidden]{display:none}#profileMenu button{background:#2b333e;border:1px solid #495362;border-radius:9px;padding:10px;font-size:14px;text-align:left}#monitorView{position:fixed;inset:88px 14px 14px;z-index:4;background:#101216;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(70px,1fr);gap:12px;overflow:auto}#monitorView article{border:1px solid #343a45;border-radius:16px;background:#191d24;padding:16px;display:flex;flex-direction:column;justify-content:center}#monitorView strong{font-size:clamp(20px,5vw,42px);color:#83e4d4}#monitorView small{color:#a0aab9}body.monitor-mode .viewport,body.monitor-mode .dots,body.monitor-mode .page-arrow{visibility:hidden}body.low-mode .player-glow,body.low-mode .bg-media,body.low-mode .bg-shade{display:none}body.low-mode .track{transition:none}body.relay-only #profileButton{visibility:visible;position:fixed;left:12px;top:12px;z-index:56}body.relay-only header{visibility:visible;pointer-events:none}body.relay-only header>*:not(#profileButton){visibility:hidden}body.relay-only #profileButton{pointer-events:auto}body.player-open #monitorView,body.player-open #profileButton{visibility:hidden}body.pairing #monitorView,body.pairing #profileButton{visibility:hidden}
+#monitorView{grid-auto-rows:minmax(88px,1fr)}body.profile-no-background .bg-media,body.profile-no-background .bg-shade{visibility:hidden!important}body.profile-midnight .tile{background:#111827;border-color:#334155}body.profile-ocean .tile{background:#12323b;border-color:#2b626d}body.profile-warm .tile{background:#342c28;border-color:#645047}body.profile-graphite .tile{background:#22242a;border-color:#454852}@media(max-width:560px){#monitorView{inset:76px 8px 8px;gap:8px}#monitorView article{padding:10px}}
 </style>
 </head>
 <body>
@@ -77,7 +78,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   </button>
 </header>
 
-<div id="profileMenu" hidden><strong>Display profile</strong><button type="button" data-view="deck">Deck</button><button type="button" data-view="monitor">PC Monitor</button><button type="button" data-view="video">Video only</button><button type="button" data-view="low">Low power</button><button type="button" id="profileClose">Close</button></div>
+<div id="profileMenu" hidden><strong>Display profile</strong><button type="button" data-view="deck">Deck</button><button type="button" data-view="monitor">PC Monitor</button><button type="button" data-view="video">Video only</button><button type="button" data-view="low">Low power</button><button type="button" id="profileCols"></button><button type="button" id="profileRows"></button><button type="button" id="profileClock"></button><button type="button" id="profileBg"></button><button type="button" id="profileTheme"></button><button type="button" id="profileReset">Reset display preferences</button><button type="button" id="profileClose">Close</button></div>
 <div id="monitorView" hidden aria-label="System monitor"></div>
 <div class="viewport" id="viewport">
   <div class="track" id="track"></div>
@@ -365,6 +366,29 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   try {var storedView=localStorage.getItem(profileKey);explicitView=!!(storedView||profileParams.get('view'));displayView=storedView||profileParams.get('view')||'deck';}catch(e){explicitView=!!profileParams.get('view');displayView=profileParams.get('view')||'deck';}
   if(views.indexOf(displayView)<0)displayView='deck';
   var profileMenu=document.getElementById('profileMenu'),monitorView=document.getElementById('monitorView'),monitorBusy=false;
+  var prefKey='strodeck.preferences.'+profileId, rawState=null;
+  var spec={cols:['0','2','3','4','5','6'],rows:['0','2','3','4','5','6'],clock:['default','bold','thin','minimal','hidden'],background:['default','show','hide'],theme:['default','graphite','midnight','ocean','warm']};
+  var prefs={}, savedPrefs={};
+  try{savedPrefs=JSON.parse(localStorage.getItem(prefKey)||'{}')||{};}catch(e){}
+  Object.keys(spec).forEach(function(k){var v=String(savedPrefs[k]||profileParams.get(k)||spec[k][0]);prefs[k]=spec[k].indexOf(v)>=0?v:spec[k][0];});
+  function savePrefs(){try{localStorage.setItem(prefKey,JSON.stringify(prefs));}catch(e){}}
+  function profileLabels(){
+    var names={cols:'Columns',rows:'Rows',clock:'Clock',background:'Background',theme:'Theme'};
+    var ids={cols:'profileCols',rows:'profileRows',clock:'profileClock',background:'profileBg',theme:'profileTheme'};
+    Object.keys(spec).forEach(function(k){document.getElementById(ids[k]).textContent=names[k]+': '+(prefs[k]==='0'?'Default':prefs[k]);});
+  }
+  function setAppearance(){
+    ['graphite','midnight','ocean','warm'].forEach(function(t){document.body.classList.toggle('profile-'+t,prefs.theme===t);});
+    document.body.classList.toggle('profile-no-background',prefs.background==='hide');
+  }
+  function rerenderProfile(){if(rawState)render(rawState);else applyProfile();profileLabels();}
+  var prefIds={cols:'profileCols',rows:'profileRows',clock:'profileClock',background:'profileBg',theme:'profileTheme'};
+  Object.keys(prefIds).forEach(function(k){document.getElementById(prefIds[k]).addEventListener('click',function(){var options=spec[k];prefs[k]=options[(options.indexOf(prefs[k])+1)%options.length];savePrefs();rerenderProfile();});});
+  document.getElementById('profileReset').addEventListener('click',function(){
+    Object.keys(spec).forEach(function(k){prefs[k]=spec[k][0];});displayView='deck';explicitView=true;
+    try{localStorage.setItem(profileKey,'deck');}catch(e){}savePrefs();rerenderProfile();
+  });
+  profileLabels();
   var metrics=[['CPU','cpu','%'],['GPU 3D','gpu','%'],['Memory','memory','%'],['System drive','disk','%'],['Download','receive',' KB/s'],['Upload','transmit',' KB/s'],['CPU temperature','cpuTemp',' °C'],['GPU temperature','gpuTemp',' °C'],['GPU memory','vram',' MB'],['GPU power','gpuPower',' W']];
   metrics.forEach(function(m){var a=document.createElement('article'), l=document.createElement('small'),v=document.createElement('strong');l.textContent=m[0];v.id='metric-'+m[1];v.textContent='N/A';a.appendChild(l);a.appendChild(v);monitorView.appendChild(a);});
   document.getElementById('profileButton').addEventListener('click',function(){profileMenu.hidden=!profileMenu.hidden;});
@@ -378,7 +402,8 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
     document.body.classList.toggle('monitor-mode',displayView==='monitor');
     document.body.classList.toggle('low-mode',displayView==='low');
     monitorView.hidden=displayView!=='monitor';
-    if(state){updateRelay(state);if(displayView==='low'||displayView==='monitor')bgVid.pause();else if(!relayKey&&bgVid.classList.contains('on'))playVideo();}
+    setAppearance();
+    if(state){updateRelay(state);if(displayView==='low'||displayView==='monitor'||prefs.background==='hide')bgVid.pause();else if(!relayKey&&bgVid.classList.contains('on'))playVideo();}
   }
   function loadMonitor(){
     if(displayView!=='monitor'||document.hidden||monitorBusy||!pairPanel.hidden)return;
@@ -391,7 +416,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   var relayKey = '', relayHls = null, relayEpoch = 0;
   function relayPlay() { relayVideo.muted = true; var p = relayVideo.play(); if (p && p.catch) p.catch(function () {}); }
   function updateRelay(s) {
-    var on = displayView !== 'low' && displayView !== 'monitor' && (s.videoMode === 'vod' || s.videoMode === 'live');
+    var on = displayView !== 'low' && displayView !== 'monitor' && (prefs.background!=='hide'||displayView==='video') && (s.videoMode === 'vod' || s.videoMode === 'live');
     document.body.classList.toggle('relay-active', on);
     document.body.classList.toggle('relay-only', on && (displayView === 'video' || (!explicitView && !!s.videoOnly)));
     relayLayer.hidden = !on;
@@ -437,10 +462,15 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
     if (!document.hidden && relayKey && relayVideo.paused && !relayVideo.error) relayPlay();
   }, 5000);
   function render(s) {
+    rawState=s; s=Object.assign({},s);
+    if(prefs.cols!=='0')s.cols=Number(prefs.cols);
+    if(prefs.rows!=='0')s.rows=Number(prefs.rows);
+    if(prefs.cols!=='0'||prefs.rows!=='0')s.pages=Math.max(1,Math.ceil(s.buttons.length/(s.cols*s.rows)));
+    if(prefs.clock!=='default')s.clock=prefs.clock;
     state = s;
     applyProfile();
     if (lastBg !== (s.bg || '') + '|' + (s.bgpos || '')) {
-      lastBg = (s.bg || '') + '|' + (s.bgpos || ''); applyBackground(s); if (relayKey || displayView==='low' || displayView==='monitor') bgVid.pause();
+      lastBg = (s.bg || '') + '|' + (s.bgpos || ''); applyBackground(s); if (relayKey || displayView==='low' || displayView==='monitor'||prefs.background==='hide') bgVid.pause();
     }
     headerEl.className = 'c-' + (s.clock || 'bold');
     clockFormat = s.clockfmt || '24';
@@ -722,7 +752,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   }
   keepAlive();
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') { keepAlive(); tick(); load(); loadNow(); if (!relayKey && bgVid.classList.contains('on')) playVideo(); if (relayKey) relayPlay(); }
+    if (document.visibilityState === 'visible') { keepAlive(); tick(); load(); loadNow(); if (!relayKey && displayView!=='low' && displayView!=='monitor' && prefs.background!=='hide' && bgVid.classList.contains('on')) playVideo(); if (relayKey) relayPlay(); }
     else { bgVid.pause(); relayVideo.pause(); }
   });
 

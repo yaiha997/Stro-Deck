@@ -223,6 +223,12 @@ namespace StroDeck
             File.Delete(Path.Combine(DirectoryPath,p.id+".json"));
         }
     }
+    internal static class UpdateSettings
+    {
+        static string SettingPath(string name){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stro-Deck","update-"+name+".txt");}
+        public static bool Read(string name){try{return File.ReadAllText(SettingPath(name))=="1";}catch{return false;}}
+        public static void Write(string name,bool enabled){try{string path=SettingPath(name);Directory.CreateDirectory(Path.GetDirectoryName(path));File.WriteAllText(path,enabled?"1":"0");}catch{}}
+    }
     internal sealed class ReleaseUpdate
     {
         const string Api="https://api.github.com/repos/yaiha997/Stro-Deck/releases/latest";

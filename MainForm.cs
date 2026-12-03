@@ -153,6 +153,7 @@ namespace StroDeck
             uiTimer.Interval = 2000;
             uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); };
             uiTimer.Start();
+            StartUpdateSchedule();
 
             WatchForShow();
 
@@ -176,6 +177,11 @@ namespace StroDeck
         Label[] monitorMetrics;
         Label updateStatus;
         ReleaseUpdate offeredUpdate;
+        System.Windows.Forms.Timer updateTimer;
+        int updateBusy;
+        bool autoCheck, autoDownload;
+        string autoDownloadedTag;
+        Label automaticStatus;
         Panel videoSettings;
         TextBox videoUrl;
         DarkCombo videoQuality, videoMode;
@@ -425,16 +431,36 @@ namespace StroDeck
         }
         Panel BuildDevices()
         {
-            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Display profiles","Choose a display preset and copy its link. Profiles retain independent view preferences in the browser, while PC shortcuts remain shared.");
-            TextBox name=MakeText(); name.Width=280; name.Text="My display"; f.Controls.Add(name);
-            DarkCombo mode=new DarkCombo(); mode.Width=280; mode.Items.AddRange(new string[] {"Deck","Performance monitor","Video only","Low power"}); mode.SelectedIndex=0; f.Controls.Add(mode);
-            f.Controls.Add(MakeButton("Copy profile link",180,delegate {
-                string n=name.Text.Trim(); if(n.Length==0||n.Length>48){MessageBox.Show(this,"Enter a name of 1 to 48 characters.");return;}
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Display profiles","Create a named display link with its own layout, background visibility, clock and appearance. Each browser remembers its settings independently.");
+            Label nameLabel=FieldLabel("Profile name");nameLabel.Width=300;nameLabel.Height=24;f.Controls.Add(nameLabel);
+            TextBox name=MakeText(); name.Width=340; name.Text="My display"; f.Controls.Add(name);
+            string[][] choices={
+                new string[]{"Deck","Performance monitor","Video only","Low power"},
+                new string[]{"Default columns","2 columns","3 columns","4 columns","5 columns","6 columns"},
+                new string[]{"Default rows","2 rows","3 rows","4 rows","5 rows","6 rows"},
+                new string[]{"Default clock","Bold clock","Thin clock","Minimal clock","Hidden clock"},
+                new string[]{"Default background","Show background","Hide background"},
+                new string[]{"Default style","Graphite","Midnight","Ocean","Warm charcoal"}
+            };
+            string[] labels={"Display mode","Columns","Rows","Clock","Background","Color theme"};
+            DarkCombo[] controls=new DarkCombo[choices.Length];
+            for(int i=0;i<choices.Length;i++){
+                Label label=FieldLabel(labels[i]);label.Width=300;label.Height=22;f.Controls.Add(label);
+                DarkCombo box=new DarkCombo();box.Width=340;box.Items.AddRange(choices[i]);box.SelectedIndex=0;
+                controls[i]=box;f.Controls.Add(box);
+            }
+            f.Controls.Add(MakeButton("Copy profile link",210,delegate {
+                string n=name.Text.Trim();if(n.Length==0||n.Length>48){MessageBox.Show(this,"Enter a name of 1 to 48 characters.");return;}
                 string[] views={"deck","monitor","video","low"};
-                Clipboard.SetText(CurrentUrl()+"?profile="+Uri.EscapeDataString(n)+"&view="+views[mode.SelectedIndex]);
-                MessageBox.Show(this,"Profile link copied. Open it on the target display.","Device Profiles");
+                string[] clocks={"default","bold","thin","minimal","hidden"};
+                string[] backgrounds={"default","show","hide"};
+                string[] themes={"default","graphite","midnight","ocean","warm"};
+                string url=CurrentUrl()+"?profile="+Uri.EscapeDataString(n)+"&view="+views[controls[0].SelectedIndex]+
+                    "&cols="+(controls[1].SelectedIndex==0?0:controls[1].SelectedIndex+1)+"&rows="+(controls[2].SelectedIndex==0?0:controls[2].SelectedIndex+1)+
+                    "&clock="+clocks[controls[3].SelectedIndex]+"&background="+backgrounds[controls[4].SelectedIndex]+"&theme="+themes[controls[5].SelectedIndex];
+                Clipboard.SetText(url);MessageBox.Show(this,"Profile link copied. Open it on the target display.","Device Profiles");
             }));
-            f.Controls.Add(FieldLabel("Use the Profile menu on each display to change its view without changing other devices."));
+            Label info=FieldLabel("Shortcut actions and the PC video source remain shared. Display presets are stored in each browser. Use the Profile menu to change or reset them.");info.Width=600;info.Height=65;f.Controls.Add(info);
             return host;
         }
         Panel BuildUpdates()
@@ -463,7 +489,31 @@ namespace StroDeck
                 });
             };
             f.Controls.Add(check);f.Controls.Add(download);
+            autoCheck=UpdateSettings.Read("check");autoDownload=UpdateSettings.Read("download");
+            UiCheck automatic=new UiCheck();automatic.Text="Check automatically once a day";automatic.Width=390;automatic.Checked=autoCheck;f.Controls.Add(automatic);
+            UiCheck preload=new UiCheck();preload.Text="Automatically download verified ZIP updates";preload.Width=430;preload.Checked=autoDownload;preload.Enabled=autoCheck;f.Controls.Add(preload);
+            automatic.CheckedChanged+=delegate {autoCheck=automatic.Checked;UpdateSettings.Write("check",autoCheck);preload.Enabled=autoCheck;if(autoCheck)CheckScheduledUpdate();};
+            preload.CheckedChanged+=delegate {autoDownload=preload.Checked;UpdateSettings.Write("download",autoDownload);};
+            automaticStatus=FieldLabel("Automatic updates never execute unsigned packages.");automaticStatus.Width=650;automaticStatus.Height=65;f.Controls.Add(automaticStatus);
             return host;
+        }
+
+        void StartUpdateSchedule()
+        {
+            updateTimer=new System.Windows.Forms.Timer();updateTimer.Interval=24*60*60*1000;updateTimer.Tick+=delegate {CheckScheduledUpdate();};updateTimer.Start();
+            System.Windows.Forms.Timer initial=new System.Windows.Forms.Timer();initial.Interval=8000;initial.Tick+=delegate {initial.Stop();initial.Dispose();CheckScheduledUpdate();};initial.Start();
+        }
+        void CheckScheduledUpdate()
+        {
+            if(!autoCheck||Interlocked.CompareExchange(ref updateBusy,1,0)!=0)return;
+            bool download=autoDownload;string already=autoDownloadedTag;
+            ThreadPool.QueueUserWorkItem(delegate {
+                string message="Automatic check complete: no newer stable release.";string fetched=null;
+                try {ReleaseUpdate update=ReleaseUpdate.Check();if(update!=null){message="Update available: "+update.Tag;if(download&&already!=update.Tag){update.Download();fetched=update.Tag;message="Verified update downloaded to Downloads: "+update.Tag;}}}
+                catch {message="Automatic update check or download failed. Existing version retained.";}
+                finally {Interlocked.Exchange(ref updateBusy,0);}
+                try {BeginInvoke((MethodInvoker)delegate {if(fetched!=null)autoDownloadedTag=fetched;automaticStatus.Text=message;});}catch{}
+            });
         }
 
         Panel BuildVideoSettings()
@@ -2010,6 +2060,7 @@ namespace StroDeck
             SaveCurrent();
             if (netTimer != null) netTimer.Stop();
             if (uiTimer != null) uiTimer.Stop();
+            if (updateTimer != null) {updateTimer.Stop();updateTimer.Dispose();}
             VideoRelay.Stop();
             if (caster != null) caster.Stop();
             if (server != null) server.Stop();

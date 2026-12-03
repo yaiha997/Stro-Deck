@@ -18,8 +18,8 @@ A lightweight, local-first control surface for phones, tablets and smart display
 - Custom dark selectors and grid steppers replace native dropdown and spinner chrome.
 - PC Monitor: CPU, memory, system-drive usage, network throughput, GPU 3D counters, optional LibreHardwareMonitor/OpenHardwareMonitor temperatures and NVIDIA temperature/VRAM/power. Missing sensors show N/A.
 - Plugin Store: curated actions and local JSON extension import, update and removal. Imported actions are limited to HTTPS websites, approved Windows applications and media controls. No external executable code.
-- Device Profiles: named browser display links, independently retained local view presets (deck, monitor, video, low power). Shortcut definitions remain shared.
-- Updates: check official stable releases and verify the ZIP against the published SHA-256 file. Install manually; no unsigned automatic execution.
+- Device Profiles: named browser display links with independent view, columns, rows, clock, background visibility and color theme. Preferences persist per named browser profile; shortcut definitions and PC media sources remain shared.
+- Updates: manual or opt-in daily release checks and automatic downloads, verifying ZIP files against the published SHA-256 file. Install manually; no unsigned automatic execution.
 
 These are development features pending Windows and browser validation. Signed auto-install, fully independent video sources and executable external plugin APIs are not included yet. Temperature readings require compatible sensors or NVIDIA driver tools.
 
