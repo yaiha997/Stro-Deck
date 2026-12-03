@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -296,7 +297,7 @@ namespace StroDeck
             workspace.Controls.Add(content);
             settings = new Panel(); settings.Dock = DockStyle.Fill; settings.AutoScroll = true;
             Control header = BuildHeader();
-            header.Dock = DockStyle.Top; header.Height = 520;
+            header.Dock = DockStyle.Top; header.Height = 644;
             settings.Controls.Add(header);
             videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
             monitorPanel = BuildMonitor(); pluginPanel = BuildPlugins(); devicePanel = BuildDevices(); updatePanel = BuildUpdates();
@@ -782,17 +783,89 @@ namespace StroDeck
             lblCast.Text = "\u25CF Off";
             bar3.Controls.Add(lblCast);
 
-            card.Resize += delegate
-            {
-                lblStatus.Location = new Point(Math.Max(20, card.Width - 160), 15);
-                lblUrl.Width = Math.Max(120, card.Width - 190);
-                lblSub.Width = Math.Max(120, card.Width - 42);
-                bar1.Width = Math.Max(120, card.Width - 36);
-                bar2.Width = Math.Max(120, card.Width - 36);
-                bar3.Width = Math.Max(120, card.Width - 36);
-            };
+            // Reparent the existing controls, preserving their events and values.
+            Control copy = bar1.Controls.Cast<Control>().First(x => x.Text == "Copy link");
+            Control open = bar1.Controls.Cast<Control>().First(x => x.Text == "Open in browser");
+            Control firewall = bar1.Controls.Cast<Control>().First(x => x.Text == "Allow firewall");
+            Control pickBackground = bar2.Controls.Cast<Control>().First(x => x.Text == "Background");
+            Control removeBackground = bar2.Controls.Cast<Control>().First(x => x.Text == "Remove");
+            Control castNow = bar3.Controls.Cast<Control>().First(x => x.Text == "Cast now");
+
+            TableLayoutPanel sections = new TableLayoutPanel();
+            sections.Dock=DockStyle.Fill; sections.ColumnCount=2; sections.RowCount=2;
+            sections.BackColor=Bg; sections.Margin=new Padding(0);
+            sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            sections.RowStyles.Add(new RowStyle(SizeType.Absolute,280));
+            sections.RowStyles.Add(new RowStyle(SizeType.Absolute,332));
+
+            CardPanel connection, layout, appearance, casting;
+            TableLayoutPanel connectionRows=SettingsCard(out connection,"Connection","Local network access",5);
+            TableLayoutPanel layoutRows=SettingsCard(out layout,"Deck layout","Default grid on connected displays",3);
+            TableLayoutPanel appearanceRows=SettingsCard(out appearance,"Appearance","Background and clock",6);
+            TableLayoutPanel castingRows=SettingsCard(out casting,"Cast to display","Connect a compatible smart display",3);
+            sections.Controls.Add(connection,0,0); sections.Controls.Add(layout,1,0);
+            sections.Controls.Add(appearance,0,1); sections.Controls.Add(casting,1,1);
+
+            lblUrl.Font=new Font("Segoe UI",11f,FontStyle.Bold);
+            lblSub.Font=new Font("Segoe UI",9f); lblSub.ForeColor=Fg;
+            lblStatus.TextAlign=ContentAlignment.MiddleRight;
+            SettingsRow(connectionRows,2,"Address",lblUrl);
+            SettingsRow(connectionRows,3,"Status",lblStatus);
+            SettingsRow(connectionRows,4,"Pairing",lblSub);
+            SettingsRow(connectionRows,5,null,SettingsActions(copy,open));
+            SettingsRow(connectionRows,6,null,SettingsActions(firewall,btnToggle));
+
+            SettingsRow(layoutRows,2,"Columns",numCols);
+            SettingsRow(layoutRows,3,"Rows",numRows);
+            SettingsRow(layoutRows,4,"Pages",numPages);
+
+            SettingsRow(appearanceRows,2,null,SettingsActions(pickBackground,removeBackground));
+            SettingsRow(appearanceRows,3,"Current file",lblBg);
+            SettingsRow(appearanceRows,4,"Position",cmbBgPos);
+            SettingsRow(appearanceRows,5,"Clock style",cmbClock);
+            SettingsRow(appearanceRows,6,"Time format",cmbClockFmt);
+
+            SettingsRow(castingRows,2,"Display IP",txtCastIp);
+            SettingsRow(castingRows,3,null,SettingsActions(castNow,chkCastOn));
+            SettingsRow(castingRows,4,"Status",lblCast);
+            card.Dispose(); host.Controls.Add(sections);
 
             return host;
+        }
+
+        static TableLayoutPanel SettingsCard(out CardPanel card,string title,string detail,int count)
+        {
+            card=new CardPanel();card.Dock=DockStyle.Fill;card.Margin=new Padding(5);
+            card.Padding=new Padding(16);card.Radius=16;
+            TableLayoutPanel rows=new TableLayoutPanel();
+            rows.Dock=DockStyle.Fill;rows.ColumnCount=2;rows.RowCount=count+2;rows.Margin=new Padding(0);
+            rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,38));rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,62));
+            rows.RowStyles.Add(new RowStyle(SizeType.Absolute,30));rows.RowStyles.Add(new RowStyle(SizeType.Absolute,29));
+            for(int i=0;i<count;i++)rows.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
+            Label heading=FieldLabel(title);heading.ForeColor=Fg;heading.Font=new Font("Segoe UI",13f,FontStyle.Bold);
+            rows.Controls.Add(heading,0,0);rows.SetColumnSpan(heading,2);
+            Label description=FieldLabel(detail);description.AutoEllipsis=true;
+            rows.Controls.Add(description,0,1);rows.SetColumnSpan(description,2);
+            card.Controls.Add(rows);return rows;
+        }
+        static void SettingsRow(TableLayoutPanel rows,int index,string name,Control value)
+        {
+            value.Dock=DockStyle.Fill;value.Margin=new Padding(0,3,0,3);
+            if(name==null){rows.Controls.Add(value,0,index);rows.SetColumnSpan(value,2);}
+            else {
+                Label label=FieldLabel(name);label.Font=new Font("Segoe UI",10f);
+                rows.Controls.Add(label,0,index);rows.Controls.Add(value,1,index);
+            }
+        }
+        static TableLayoutPanel SettingsActions(Control first,Control second)
+        {
+            TableLayoutPanel row=new TableLayoutPanel();row.ColumnCount=2;row.RowCount=1;row.Margin=new Padding(0);
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+            first.Dock=DockStyle.Fill;second.Dock=DockStyle.Fill;
+            first.Margin=new Padding(0,0,4,0);second.Margin=new Padding(4,0,0,0);
+            row.Controls.Add(first,0,0);row.Controls.Add(second,1,0);return row;
         }
 
         FlowLayoutPanel MakeBar(int y)
