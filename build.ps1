@@ -11,7 +11,7 @@ $icon = Join-Path $PSScriptRoot 'app.ico'
 $cscArgs = @(
     '/nologo', '/codepage:65001', '/target:winexe', '/platform:anycpu', '/optimize+',
     "/out:$out", "/win32manifest:$PSScriptRoot\app.manifest",
-    '/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll',
+    '/r:System.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll', '/r:System.Web.Extensions.dll', '/r:System.Management.dll',
     "/resource:$PSScriptRoot\deck.html,deck.html",
     "$PSScriptRoot\Deck.cs",
     "$PSScriptRoot\Features.cs",

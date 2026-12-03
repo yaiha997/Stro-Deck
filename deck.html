@@ -365,7 +365,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   try {var storedView=localStorage.getItem(profileKey);explicitView=!!(storedView||profileParams.get('view'));displayView=storedView||profileParams.get('view')||'deck';}catch(e){explicitView=!!profileParams.get('view');displayView=profileParams.get('view')||'deck';}
   if(views.indexOf(displayView)<0)displayView='deck';
   var profileMenu=document.getElementById('profileMenu'),monitorView=document.getElementById('monitorView'),monitorBusy=false;
-  var metrics=[['CPU','cpu','%'],['GPU 3D','gpu','%'],['Memory','memory','%'],['System drive','disk','%'],['Download','receive',' KB/s'],['Upload','transmit',' KB/s']];
+  var metrics=[['CPU','cpu','%'],['GPU 3D','gpu','%'],['Memory','memory','%'],['System drive','disk','%'],['Download','receive',' KB/s'],['Upload','transmit',' KB/s'],['CPU temperature','cpuTemp',' °C'],['GPU temperature','gpuTemp',' °C'],['GPU memory','vram',' MB'],['GPU power','gpuPower',' W']];
   metrics.forEach(function(m){var a=document.createElement('article'), l=document.createElement('small'),v=document.createElement('strong');l.textContent=m[0];v.id='metric-'+m[1];v.textContent='N/A';a.appendChild(l);a.appendChild(v);monitorView.appendChild(a);});
   document.getElementById('profileButton').addEventListener('click',function(){profileMenu.hidden=!profileMenu.hidden;});
   document.getElementById('profileClose').addEventListener('click',function(){profileMenu.hidden=true;});

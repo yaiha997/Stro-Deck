@@ -11,6 +11,8 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Collections.Generic;
+using System.Management;
+using System.Text;
 
 namespace StroDeck
 {
@@ -31,13 +33,13 @@ namespace StroDeck
     }
     internal sealed class MonitorSample
     {
-        public double? cpu, memory, disk, gpu, receive, transmit;
+        public double? cpu, memory, disk, gpu, receive, transmit, cpuTemp, gpuTemp, vram, gpuPower;
         public string Display()
         {
             return "CPU             "+Fmt(cpu,"%")+"\n\nGPU             "+Fmt(gpu,"%")+"\n\nMemory       "+Fmt(memory,"%")+"\n\nSystem drive   "+Fmt(disk,"%")+"\n\nNetwork      "+Fmt(receive," KB/s down")+"   "+Fmt(transmit," KB/s up");
         }
         static string Fmt(double? n,string unit) {return n.HasValue?n.Value.ToString("0.0",CultureInfo.InvariantCulture)+unit:"N/A";}
-        public string Json() {return new JavaScriptSerializer().Serialize(new {cpu=cpu,gpu=gpu,memory=memory,disk=disk,receive=receive,transmit=transmit});}
+        public string Json() {return new JavaScriptSerializer().Serialize(new {cpu=cpu,gpu=gpu,memory=memory,disk=disk,receive=receive,transmit=transmit,cpuTemp=cpuTemp,gpuTemp=gpuTemp,vram=vram,gpuPower=gpuPower});}
     }
     internal static class PcMonitor
     {
@@ -55,6 +57,8 @@ namespace StroDeck
         [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out ulong idle,out ulong kernel,out ulong user);
         static PerformanceCounter[] gpuCounters;
         static DateTime gpuRefresh=DateTime.MinValue;
+        static DateTime sensorRefresh=DateTime.MinValue;
+        static double? cpuTemperature,gpuTemperature,videoMemory,graphicsPower;
         public static MonitorSample Snapshot()
         {
             lock(Sync)
@@ -92,7 +96,131 @@ namespace StroDeck
                     if(count>0)s.gpu=Math.Min(100,total);
                 }
             }catch{}
+            if((DateTime.UtcNow-sensorRefresh).TotalSeconds>=5)
+            {
+                sensorRefresh=DateTime.UtcNow;
+                cpuTemperature=null;gpuTemperature=null;videoMemory=null;graphicsPower=null;
+                ReadSensors();
+            }
+            s.cpuTemp=cpuTemperature;s.gpuTemp=gpuTemperature;s.vram=videoMemory;s.gpuPower=graphicsPower;
             return s;
+        }
+        static double? SensorNumber(object value,double low,double high)
+        {
+            double n;
+            return double.TryParse(Convert.ToString(value,CultureInfo.InvariantCulture),NumberStyles.Float,CultureInfo.InvariantCulture,out n)&&n>=low&&n<=high?n:(double?)null;
+        }
+        static void ReadSensors()
+        {
+            // Only explicit CPU/GPU sensor readings, never ACPI ambient thermal zones.
+            foreach(string provider in new string[]{"LibreHardwareMonitor","OpenHardwareMonitor"})
+            {
+                try
+                {
+                    ManagementScope scope=new ManagementScope(@"\\.\root\"+provider);
+                    EnumerationOptions opt=new EnumerationOptions();opt.Timeout=TimeSpan.FromSeconds(2);opt.ReturnImmediately=true;
+                    using(ManagementObjectSearcher q=new ManagementObjectSearcher(scope,new ObjectQuery("SELECT Identifier, Name, Value FROM Sensor WHERE SensorType='Temperature'"),opt))
+                    using(ManagementObjectCollection results=q.Get())
+                    {
+                        foreach(ManagementObject row in results)using(row)
+                        {
+                            string id=Convert.ToString(row["Identifier"]).ToLowerInvariant();
+                            string name=Convert.ToString(row["Name"]).ToLowerInvariant();
+                            double? n=SensorNumber(row["Value"],-10,130);
+                            if(!n.HasValue)continue;
+                            if((id.StartsWith("/intelcpu/")||id.StartsWith("/amdcpu/")||id.StartsWith("/cpu/"))&&(name.Contains("package")||name.Contains("tctl")||name.Contains("tdie")||name.Contains("core")))
+                                cpuTemperature=!cpuTemperature.HasValue?n:Math.Max(cpuTemperature.Value,n.Value);
+                            if((id.StartsWith("/gpu-nvidia/")||id.StartsWith("/gpu-amd/")||id.StartsWith("/gpu-intel/"))&&(name.Contains("core")||name.Contains("temperature")))
+                                gpuTemperature=!gpuTemperature.HasValue?n:Math.Max(gpuTemperature.Value,n.Value);
+                        }
+                    }
+                }catch{}
+                if(cpuTemperature.HasValue&&gpuTemperature.HasValue)break;
+            }
+            // Use NVIDIA's installed driver tool; do not search writable current directories.
+            string[] candidates={Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"NVIDIA Corporation\NVSMI\nvidia-smi.exe"),Path.Combine(Environment.SystemDirectory,"nvidia-smi.exe")};
+            foreach(string path in candidates)
+            {
+                if(!File.Exists(path))continue;
+                try
+                {
+                    using(Process p=new Process())
+                    {
+                        p.StartInfo=new ProcessStartInfo(path,"--query-gpu=temperature.gpu,memory.used,power.draw --format=csv,noheader,nounits"){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true};
+                        StringBuilder output=new StringBuilder();
+                        p.OutputDataReceived+=delegate(object sender,DataReceivedEventArgs e){if(e.Data!=null&&output.Length<8192)output.AppendLine(e.Data);};
+                        if(!p.Start())continue;p.BeginOutputReadLine();
+                        if(!p.WaitForExit(1800)){try{p.Kill();}catch{}continue;}
+                        p.WaitForExit();
+                        foreach(string line in output.ToString().Split('\n'))
+                        {
+                            string[] parts=line.Split(',');if(parts.Length!=3)continue;
+                            double? temp=SensorNumber(parts[0],-10,130),mem=SensorNumber(parts[1],0,1000000),power=SensorNumber(parts[2],0,2500);
+                            if(temp.HasValue)gpuTemperature=!gpuTemperature.HasValue?temp:Math.Max(gpuTemperature.Value,temp.Value);
+                            if(mem.HasValue)videoMemory=(videoMemory??0)+mem.Value;
+                            if(power.HasValue)graphicsPower=(graphicsPower??0)+power.Value;
+                        }
+                    }
+                }catch{}
+                break;
+            }
+        }
+    }
+    // Imported extensions are data only, not executable plugins.
+    internal sealed class PluginManifest
+    {
+        public string id, name, version, icon, color, action, target;
+        public override string ToString(){return name+"  |  "+version;}
+        public DeckButton Tile(){return new DeckButton {Label=name,Icon=icon,Color=color,Action=action,Target=target};}
+        public static PluginManifest Parse(string json)
+        {
+            if(string.IsNullOrEmpty(json)||json.Length>16384)throw new InvalidDataException("Manifest too large");
+            PluginManifest p=new JavaScriptSerializer().Deserialize<PluginManifest>(json);
+            if(p==null||!Regex.IsMatch(p.id??"",@"\A[a-z0-9][a-z0-9.-]{0,63}\z")||p.id.Contains("..")||p.id.EndsWith(".")||
+               !Regex.IsMatch(p.version??"",@"\A[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}\z")||
+               String.IsNullOrWhiteSpace(p.name)||p.name.Length>50||p.name.IndexOfAny(new char[]{'\r','\n','\t'})>=0)
+                throw new InvalidDataException("Invalid plugin identity");
+            // Reject reserved DOS device basenames on Windows.
+            if(Regex.IsMatch(p.id.Split('.')[0],@"\A(con|prn|aux|nul|com[1-9]|lpt[1-9])\z",RegexOptions.IgnoreCase))throw new InvalidDataException("Reserved plugin ID");
+            if(String.IsNullOrEmpty(p.icon)||p.icon.Length>12||p.icon.StartsWith("img:",StringComparison.OrdinalIgnoreCase))p.icon="\u25C7";
+            if(!Regex.IsMatch(p.color??"",@"\A#[0-9a-fA-F]{6}\z"))p.color="#83E4D4";
+            if(p.action=="url"){
+                Uri uri;
+                if(!Uri.TryCreate(p.target,UriKind.Absolute,out uri)||uri.Scheme!="https"||!String.IsNullOrEmpty(uri.UserInfo)||p.target.Length>2048)throw new InvalidDataException("Only HTTPS websites are allowed");
+            }else if(p.action=="media"){
+                if(Array.IndexOf(new string[]{"play","next","prev","stop","mute","volup","voldown"},p.target)<0)throw new InvalidDataException("Unsupported media action");
+            }else if(p.action=="app"){
+                if(Array.IndexOf(new string[]{"explorer.exe","taskmgr.exe","notepad.exe","ms-settings:","spotify:"},p.target)<0)throw new InvalidDataException("Application is not allowlisted");
+            }else throw new InvalidDataException("Executable commands and arbitrary key injection are not allowed in imported plugins");
+            return p;
+        }
+        static string DirectoryPath {get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stro-Deck","plugins");}}
+        public static PluginManifest[] Installed()
+        {
+            List<PluginManifest> result=new List<PluginManifest>();
+            try{
+                if(!Directory.Exists(DirectoryPath))return result.ToArray();
+                foreach(string file in Directory.GetFiles(DirectoryPath,"*.json")){
+                    if(result.Count>=100)break;
+                    try{if(new FileInfo(file).Length<=16384){PluginManifest p=Parse(File.ReadAllText(file));if(Path.GetFileNameWithoutExtension(file)==p.id)result.Add(p);}}catch{}
+                }
+            }catch{}
+            result.Sort(delegate(PluginManifest a,PluginManifest b){return String.Compare(a.name,b.name,StringComparison.OrdinalIgnoreCase);});
+            return result.ToArray();
+        }
+        public static void Install(PluginManifest manifest)
+        {
+            string json=new JavaScriptSerializer().Serialize(manifest);
+            PluginManifest p=Parse(json);
+            Directory.CreateDirectory(DirectoryPath);
+            string dest=Path.Combine(DirectoryPath,p.id+".json"),tmp=Path.Combine(DirectoryPath,Guid.NewGuid().ToString("N")+".tmp");
+            try{File.WriteAllText(tmp,json,new UTF8Encoding(false));if(File.Exists(dest))File.Replace(tmp,dest,null);else File.Move(tmp,dest);}
+            finally{if(File.Exists(tmp))File.Delete(tmp);}
+        }
+        public static void Remove(PluginManifest manifest)
+        {
+            PluginManifest p=Parse(new JavaScriptSerializer().Serialize(manifest));
+            File.Delete(Path.Combine(DirectoryPath,p.id+".json"));
         }
     }
     internal sealed class ReleaseUpdate

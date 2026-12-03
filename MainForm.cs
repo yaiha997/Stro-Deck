@@ -355,10 +355,10 @@ namespace StroDeck
         Panel BuildMonitor()
         {
             Panel host; FlowLayoutPanel f=FeaturePage(out host,"System overview","Live readings sampled once on your PC. Unsupported sensors display N/A.");
-            TableLayoutPanel cards=new TableLayoutPanel();cards.ColumnCount=2;cards.RowCount=3;cards.Width=640;cards.Height=330;
+            TableLayoutPanel cards=new TableLayoutPanel();cards.ColumnCount=2;cards.RowCount=5;cards.Width=640;cards.Height=500;
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            for(int i=0;i<3;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,33.333f));
-            string[] names={"CPU","GPU 3D","Memory","System drive","Download","Upload"};
+            for(int i=0;i<5;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,20f));
+            string[] names={"CPU","GPU 3D","Memory","System drive","Download","Upload","CPU temperature","GPU temperature","GPU memory","GPU power"};
             monitorMetrics=new Label[names.Length];
             for(int i=0;i<names.Length;i++){
                 CardPanel card=new CardPanel();card.FillColor=CardBg;card.BackColor=CardBg;card.Dock=DockStyle.Fill;card.Padding=new Padding(14);card.Margin=new Padding(4);
@@ -372,24 +372,55 @@ namespace StroDeck
         }
         void RefreshMonitorCards()
         {
-            MonitorSample s=PcMonitor.Snapshot(); double?[] values={s.cpu,s.gpu,s.memory,s.disk,s.receive,s.transmit};
-            for(int i=0;i<values.Length;i++)monitorMetrics[i].Text=values[i].HasValue?values[i].Value.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+(i<4?"%":" KB/s"):"N/A";
+            MonitorSample s=PcMonitor.Snapshot(); double?[] values={s.cpu,s.gpu,s.memory,s.disk,s.receive,s.transmit,s.cpuTemp,s.gpuTemp,s.vram,s.gpuPower};
+            string[] units={"%","%","%","%"," KB/s"," KB/s"," °C"," °C"," MB"," W"};
+            for(int i=0;i<values.Length;i++)monitorMetrics[i].Text=values[i].HasValue?values[i].Value.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+units[i]:"N/A";
+        }
+        void ApplyPluginTile(DeckButton item)
+        {
+            if(selected<0||selected>=cfg.Buttons.Count)return;
+            if(MessageBox.Show(this,"Replace the selected tile with "+item.Label+"?","Apply extension",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+            cfg.Buttons[selected]=new DeckButton {Label=item.Label,Icon=item.Icon,Color=item.Color,Action=item.Action,Target=item.Target};
+            DeckConfig.Save(cfg,configPath); RebuildGrid(); ShowWorkspace(false);
         }
         Panel BuildPlugins()
         {
-            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Curated extensions","Apply a built-in action to the currently selected tile. No third-party scripts are downloaded or executed.");
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Extension library","Install, update or remove JSON extensions. Only approved website, application and media actions are accepted.");
+            Label installed=FieldLabel("Installed extensions");installed.Font=new Font("Segoe UI",12f,FontStyle.Bold);installed.Width=400;installed.Height=30;f.Controls.Add(installed);
+            DarkCombo list=new DarkCombo();list.Width=390;f.Controls.Add(list);
+            Action refresh=delegate {
+                list.SelectedIndex=-1;list.Items.Clear();
+                foreach(PluginManifest p in PluginManifest.Installed())list.Items.Add(p);
+                if(list.Items.Count>0)list.SelectedIndex=0;
+                else list.Text="No extensions installed";
+            };
+            refresh();
+            f.Controls.Add(MakeButton("Import / update JSON",210,delegate {
+                using(OpenFileDialog dlg=new OpenFileDialog()){
+                    dlg.Filter="Stro-Deck extensions (*.json)|*.json";dlg.CheckFileExists=true;
+                    if(dlg.ShowDialog(this)!=DialogResult.OK)return;
+                    try{
+                        if(new FileInfo(dlg.FileName).Length>16384)throw new InvalidDataException("Manifest exceeds 16 KB");
+                        PluginManifest p=PluginManifest.Parse(File.ReadAllText(dlg.FileName));
+                        if(MessageBox.Show(this,p.name+" "+p.version+"\nAction: "+p.action+"\nTarget: "+p.target+"\nInstall or replace this extension?","Extension permissions",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                        PluginManifest.Install(p);refresh();
+                    }catch(Exception ex){MessageBox.Show(this,ex.Message,"Extension rejected");}
+                }
+            }));
+            f.Controls.Add(MakeButton("Add installed extension to tile",245,delegate {if(list.SelectedIndex>=0)ApplyPluginTile(((PluginManifest)list.Items[list.SelectedIndex]).Tile());}));
+            f.Controls.Add(MakeButton("Remove installed extension",230,delegate {
+                if(list.SelectedIndex<0)return;
+                PluginManifest p=(PluginManifest)list.Items[list.SelectedIndex];
+                if(MessageBox.Show(this,"Remove "+p.name+" from the library? Existing tiles remain.","Remove extension",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
+                try{PluginManifest.Remove(p);refresh();}catch(Exception ex){MessageBox.Show(this,ex.Message);}
+            }));
+            Label built=FieldLabel("Built-in extensions");built.Font=new Font("Segoe UI",12f,FontStyle.Bold);built.Width=400;built.Height=34;f.Controls.Add(built);
             foreach (DeckButton entry in SafeCatalog.Entries())
             {
                 DeckButton item=entry;
-                UiButton b=(UiButton)MakeButton("Add "+item.Label,260,delegate {
-                    if(selected<0||selected>=cfg.Buttons.Count)return;
-                    if(MessageBox.Show(this,"Replace the selected tile with "+item.Label+"?","Apply extension",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
-                    cfg.Buttons[selected]=new DeckButton {Label=item.Label,Icon=item.Icon,Color=item.Color,Action=item.Action,Target=item.Target};
-                    DeckConfig.Save(cfg,configPath); RebuildGrid(); ShowWorkspace(false);
-                });
-                b.Height=42; f.Controls.Add(b);
+                UiButton button=(UiButton)MakeButton("Add "+item.Label,260,delegate {ApplyPluginTile(item);});
+                button.Height=38;f.Controls.Add(button);
             }
-            f.Controls.Add(FieldLabel("To remove an extension, edit its tile and choose No action."));
             return host;
         }
         Panel BuildDevices()

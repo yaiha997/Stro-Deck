@@ -12,7 +12,7 @@ New-Item -ItemType Directory -Path $testDirectory | Out-Null
 $testExecutable = Join-Path $testDirectory "DeckServerTests.exe"
 try {
     & $compiler /nologo /target:exe "/out:$testExecutable" `
-        /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll `
+        /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.Management.dll `
         (Join-Path $PSScriptRoot "Deck.cs") `
         (Join-Path $PSScriptRoot "Features.cs") `
         (Join-Path $PSScriptRoot "NowPlaying.cs") `
