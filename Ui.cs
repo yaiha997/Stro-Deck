@@ -40,6 +40,31 @@ namespace StroDeck
         }
     }
 
+    internal static class DarkChrome
+    {
+        [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr hwnd,string app,string id);
+        public static void Apply(Control control)
+        {
+            try { SetWindowTheme(control.Handle,"DarkMode_Explorer",null); } catch { }
+        }
+    }
+    internal class DarkScrollPanel : Panel
+    {
+        public DarkScrollPanel(){BackColor=Theme.PanelBg;ForeColor=Theme.Fg;DoubleBuffered=true;}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);DarkChrome.Apply(this);}
+    }
+    internal class DarkScrollFlow : FlowLayoutPanel
+    {
+        public DarkScrollFlow(){BackColor=Theme.PanelBg;ForeColor=Theme.Fg;DoubleBuffered=true;}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);DarkChrome.Apply(this);}
+    }
+    internal class DarkInput : TextBox
+    {
+        public DarkInput(){BackColor=Theme.CardBg;ForeColor=Theme.Fg;BorderStyle=BorderStyle.FixedSingle;AutoSize=false;}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);DarkChrome.Apply(this);}
+    }
+
     internal class CardPanel : Panel
     {
         public Color FillColor = Theme.PanelBg;
@@ -68,6 +93,7 @@ namespace StroDeck
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if(Width<2||Height<2)return;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath path = Theme.Round(r, Radius))
             {
@@ -82,6 +108,7 @@ namespace StroDeck
         public Color BorderColor = Theme.Line;
         public int Radius = 10;
         public bool DrawBorder = true;
+        protected virtual int RightTextInset { get { return 10; } }
         bool hover;
         bool down;
 
@@ -93,7 +120,7 @@ namespace StroDeck
             FlatAppearance.BorderSize = 0;
             BackColor = Theme.CardBg;
             ForeColor = Theme.Fg;
-            Font = new Font("Segoe UI", 9f);
+            Font = new Font("Segoe UI", 10f);
             Cursor = Cursors.Hand;
             UseVisualStyleBackColor = false;
         }
@@ -155,7 +182,7 @@ namespace StroDeck
             if (Focused && ShowFocusCues && Width > 10 && Height > 10)
                 ControlPaint.DrawFocusRectangle(g, new Rectangle(4, 4, Width - 8, Height - 8), Theme.Accent, fill);
             Color text = Enabled ? ForeColor : Theme.Dim;
-            Rectangle tr = new Rectangle(10, 0, Math.Max(0, Width - 20), Height);
+            Rectangle tr = new Rectangle(10, 0, Math.Max(0, Width - 10 - RightTextInset), Height);
             TextRenderer.DrawText(g, Text, Font, tr, text,
                 (TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
@@ -274,30 +301,158 @@ namespace StroDeck
         }
     }
 
-    internal class DarkCombo : ComboBox
+    // Entirely managed selector: no native white arrow or Win32 combo popup.
+    internal class DarkCombo : UiButton
     {
+        readonly System.Collections.Generic.List<object> items = new System.Collections.Generic.List<object>();
+        int selected = -1;
+        ContextMenuStrip popup;
+        public event EventHandler SelectedIndexChanged;
+        public System.Collections.Generic.List<object> Items { get { return items; } }
+        public int SelectedIndex
+        {
+            get { return selected; }
+            set {
+                if (value < -1 || value >= items.Count) throw new ArgumentOutOfRangeException("value");
+                if (selected == value) return;
+                selected = value;
+                Text = value < 0 ? "" : Convert.ToString(items[value]);
+                AccessibleDescription = Text;
+                Invalidate();
+                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+            }
+        }
+        protected override int RightTextInset { get { return 30; } }
         public DarkCombo()
         {
-            DrawMode = DrawMode.OwnerDrawFixed;
-            DropDownStyle = ComboBoxStyle.DropDownList;
-            FlatStyle = FlatStyle.Flat;
-            BackColor = Theme.CardBg;
-            ForeColor = Theme.Fg;
-            ItemHeight = 25;
-            Font = new Font("Segoe UI", 9f);
+            Height = 34; Radius = 10; TextAlign = ContentAlignment.MiddleLeft;
+            Margin = new Padding(0, 2, 8, 2);
+            BackColor = Theme.CardBg; ForeColor = Theme.Fg;
+            AccessibleRole = AccessibleRole.ComboBox;
+            AccessibleName = "Choose an option";
         }
-
-        protected override void OnDrawItem(DrawItemEventArgs e)
+        protected override void OnPaint(PaintEventArgs e)
         {
-            if (e.Index < 0 || e.Index >= Items.Count) return;
-            bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            Color bg = sel ? Color.FromArgb(34, 66, 70) : Theme.CardBg;
-            using (SolidBrush b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
-            Rectangle tr = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, Convert.ToString(Items[e.Index]), e.Font, tr,
-                sel ? Theme.Fg : Color.FromArgb(208, 208, 218),
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            e.DrawFocusRectangle();
+            base.OnPaint(e);
+            using (Pen p = new Pen(Theme.Muted, 1.5f))
+            {
+                int x = Width-17, y = Height/2;
+                e.Graphics.DrawLines(p, new Point[] { new Point(x-4,y-2), new Point(x,y+2), new Point(x+4,y-2) });
+            }
+        }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (popup != null) { popup.Close(); popup.Dispose(); }
+            popup = new UiPopup();
+            int menuWidth=Math.Max(Width,225);
+            foreach(object choice in items) menuWidth=Math.Max(menuWidth,TextRenderer.MeasureText("\u2713  "+Convert.ToString(choice),popup.Font).Width+36);
+            menuWidth=Math.Min(menuWidth,Math.Max(225,Screen.FromControl(this).WorkingArea.Width-32));
+            for (int i = 0; i < items.Count; i++)
+            {
+                int idx = i;
+                ToolStripMenuItem item = new ToolStripMenuItem((i==selected ? "\u2713  " : "    ") + Convert.ToString(items[i]));
+                item.AutoSize = false; item.Size = new Size(menuWidth, 36);
+                item.Click += delegate { SelectedIndex = idx; };
+                popup.Items.Add(item);
+                item.ForeColor = i==selected ? Theme.Accent : Theme.Fg;
+            }
+            popup.Show(this, new Point(0, Height + 4));
+        }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Down || keyData == Keys.Up)
+            {
+                if (items.Count > 0) SelectedIndex = Math.Max(0, Math.Min(items.Count-1, selected + (keyData==Keys.Down ? 1 : -1)));
+                return true;
+            }
+            if (keyData == Keys.F4 || keyData == (Keys.Alt | Keys.Down)) { OnClick(EventArgs.Empty); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && popup != null) { popup.Dispose(); popup = null; }
+            base.Dispose(disposing);
+        }
+    }
+
+    internal class DarkStepper : Panel
+    {
+        readonly Label number;
+        int current, min, max;
+        public event EventHandler ValueChanged;
+        public int Minimum { get { return min; } set { min=value; } }
+        public int Maximum { get { return max; } set { max=value; } }
+        public int Value
+        {
+            get { return current; }
+            set {
+                int n=Math.Max(min,Math.Min(max,value));
+                if (current==n) return;
+                current=n; number.Text=n.ToString();
+                if(ValueChanged!=null) ValueChanged(this,EventArgs.Empty);
+            }
+        }
+        public DarkStepper()
+        {
+            max=100; BackColor=Theme.CardBg; Height=34; Width=96;
+            number=new Label(); number.Dock=DockStyle.Fill; number.TextAlign=ContentAlignment.MiddleCenter; number.ForeColor=Theme.Fg; number.Text="0";
+            UiButton minus=new UiButton(); minus.Text="-"; minus.Dock=DockStyle.Left; minus.Width=29; minus.DrawBorder=false;
+            UiButton plus=new UiButton(); plus.Text="+"; plus.Dock=DockStyle.Right; plus.Width=29; plus.DrawBorder=false;
+            minus.AccessibleName="Decrease"; plus.AccessibleName="Increase";
+            minus.Click+=delegate {Value--;}; plus.Click+=delegate {Value++;};
+            Controls.Add(number); Controls.Add(minus); Controls.Add(plus);
+        }
+    }
+
+    internal sealed class UiPopup : ContextMenuStrip
+    {
+        public UiPopup()
+        {
+            ShowImageMargin=false; ShowCheckMargin=false;
+            BackColor=Theme.CardBg; ForeColor=Theme.Fg;
+            Font=new Font("Segoe UI",10f);
+            Padding=new Padding(6);
+            Renderer=new UiPopupRenderer();
+        }
+        protected override void OnItemAdded(ToolStripItemEventArgs e)
+        {
+            base.OnItemAdded(e);
+            e.Item.ForeColor=Theme.Fg;
+            e.Item.BackColor=Theme.CardBg;
+            if(e.Item is ToolStripMenuItem) e.Item.Padding=new Padding(10,6,12,6);
+        }
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if(Width<2||Height<2)return;
+            using(GraphicsPath p=Theme.Round(new Rectangle(0,0,Width,Height),12))
+            {
+                Region old=Region;Region=new Region(p);if(old!=null)old.Dispose();
+            }
+        }
+    }
+
+    internal sealed class UiPopupRenderer : ToolStripProfessionalRenderer
+    {
+        public UiPopupRenderer():base(new DarkMenuColors()){RoundedEdges=false;}
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            Rectangle r=new Rectangle(2,1,Math.Max(1,e.Item.Width-4),Math.Max(1,e.Item.Height-2));
+            using(GraphicsPath p=Theme.Round(r,8))
+            using(SolidBrush b=new SolidBrush(e.Item.Selected&&e.Item.Enabled?Theme.Hover:Theme.CardBg))
+                e.Graphics.FillPath(b,p);
+        }
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using(GraphicsPath p=Theme.Round(new Rectangle(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1),12))
+            using(Pen pen=new Pen(Theme.Line))e.Graphics.DrawPath(pen,p);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor=e.Item.Enabled?(e.Item.Selected?Theme.Accent:e.Item.ForeColor):Theme.Dim;
+            base.OnRenderItemText(e);
         }
     }
 

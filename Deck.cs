@@ -1,3 +1,4 @@
+using System.Web.Script.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -38,6 +39,7 @@ namespace StroDeck
         public string BackgroundPos = "center";
         public string ClockStyle = "bold";
         public string ClockFormat = "24";
+        public string ClockAnimation="fade", ClockSize="medium", ClockSeconds="off", ClockDate="full";
         public string CastIp = "";
         public bool CastOn = false;
         public bool StartInTray = false;
@@ -45,6 +47,11 @@ namespace StroDeck
 
         public void Normalize()
         {
+            if(Array.IndexOf(new string[]{"bold","thin","minimal","glass","split","compact","analog","flip","hidden"},ClockStyle)<0)ClockStyle="bold";
+            if(Array.IndexOf(new string[]{"off","fade","slide","glow"},ClockAnimation)<0)ClockAnimation="fade";
+            if(Array.IndexOf(new string[]{"small","medium","large"},ClockSize)<0)ClockSize="medium";
+            if(ClockSeconds!="on")ClockSeconds="off";
+            if(Array.IndexOf(new string[]{"full","date","day","off"},ClockDate)<0)ClockDate="full";
             if (VideoHeight != 360 && VideoHeight != 480 && VideoHeight != 720) VideoHeight = 480;
             if (Cols < 1) Cols = 1;
             if (Cols > 8) Cols = 8;
@@ -127,6 +134,10 @@ namespace StroDeck
                     else if (line.StartsWith("bgpos=")) c.BackgroundPos = B64D(line.Substring(6));
                     else if (line.StartsWith("clock=")) c.ClockStyle = B64D(line.Substring(6));
                     else if (line.StartsWith("clockfmt=")) c.ClockFormat = B64D(line.Substring(9));
+                    else if(line.StartsWith("clockanim="))c.ClockAnimation=B64D(line.Substring(10));
+                    else if(line.StartsWith("clocksize="))c.ClockSize=B64D(line.Substring(10));
+                    else if(line.StartsWith("clockseconds="))c.ClockSeconds=B64D(line.Substring(13));
+                    else if(line.StartsWith("clockdate="))c.ClockDate=B64D(line.Substring(10));
                     else if (line.StartsWith("castip=")) c.CastIp = B64D(line.Substring(7));
                     else if (line.StartsWith("caston=")) c.CastOn = line.Substring(7).Trim() == "1";
                     else if (line.StartsWith("starttray=")) c.StartInTray = line.Substring(10).Trim() == "1";
@@ -179,6 +190,10 @@ namespace StroDeck
             sb.AppendLine("bgpos=" + B64E(c.BackgroundPos));
             sb.AppendLine("clock=" + B64E(c.ClockStyle));
             sb.AppendLine("clockfmt=" + B64E(c.ClockFormat));
+            sb.AppendLine("clockanim="+B64E(c.ClockAnimation));
+            sb.AppendLine("clocksize="+B64E(c.ClockSize));
+            sb.AppendLine("clockseconds="+B64E(c.ClockSeconds));
+            sb.AppendLine("clockdate="+B64E(c.ClockDate));
             sb.AppendLine("castip=" + B64E(c.CastIp));
             sb.AppendLine("caston=" + (c.CastOn ? "1" : "0"));
             sb.AppendLine("starttray=" + (c.StartInTray ? "1" : "0"));
@@ -497,7 +512,7 @@ namespace StroDeck
                     case "powershell":
                         if (t.Length == 0) return "No script set";
                         Process.Start(new ProcessStartInfo("powershell.exe",
-                            "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"" +
+                            "-NoProfile -Command \"" +
                             t.Replace("\"", "\\\"") + "\"")
                         {
                             UseShellExecute = false,
@@ -730,6 +745,282 @@ namespace StroDeck
         }
     }
 
+    // Session-gated LAN mirror. Sharing and input are opt-in on the Windows PC.
+    internal static class ScreenShare
+    {
+        static readonly object Sync=new object();
+        static readonly object CaptureSync=new object();
+        static volatile bool active, control;
+        static DateTime lastFrame=DateTime.MinValue;
+        static int maxWidth=1920,maxHeight=1080;
+        static long frameSequence, generation;
+        public static long Generation {get{return Interlocked.Read(ref generation);}}
+        public static int Height {get{return maxHeight;}}
+        static readonly Semaphore StreamSlots=new Semaphore(4,4);
+        static string display;
+        static byte[] cached;
+        [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr hwnd,IntPtr dc);
+        [DllImport("gdi32.dll")] static extern int SetStretchBltMode(IntPtr dc,int mode);
+        [DllImport("gdi32.dll")] static extern bool StretchBlt(IntPtr dest,int x,int y,int w,int h,IntPtr src,int sx,int sy,int sw,int sh,uint rop);
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+        [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+        [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+        public static void Start(string screen,bool allowInput,int height=1080)
+        {
+            Stop();
+            lock(CaptureSync){display=screen;maxHeight=height==720?720:height==1440?1440:1080;maxWidth=maxHeight*16/9;cached=null;lastFrame=DateTime.MinValue;frameSequence=0;control=allowInput;active=true;}
+        }
+        public static void Stop(){active=false;Interlocked.Increment(ref generation);lock(Sync){control=false;ReleaseTouch(true);ReleaseDrag();}lock(CaptureSync){cached=null;}}
+        public static bool Active {get{return active;}}
+        public static bool ControlEnabled {get{return active&&control;}}
+        public static bool TryStream(){return StreamSlots.WaitOne(0);}
+        public static void EndStream(){StreamSlots.Release();}
+        public static long Sequence {get{return Interlocked.Read(ref frameSequence);}}
+        static Screen Selected(){foreach(Screen s in Screen.AllScreens)if(s.DeviceName==display)return s;return null;}
+        static string EncoderPath()
+        {
+            try{
+                foreach(string dir in (Environment.GetEnvironmentVariable("PATH")??"").Split(';')){
+                    string clean=dir.Trim().Trim('"');if(!Path.IsPathRooted(clean))continue;
+                    string file=Path.Combine(clean,"ffmpeg.exe");if(File.Exists(file))return file;
+                }
+            }catch{}
+            return null;
+        }
+        public static Process StartEncoder(bool hardware)
+        {
+            if(!active)return null;
+            Screen s=Selected();string exe=EncoderPath();if(s==null||exe==null)return null;
+            Rectangle r=s.Bounds;
+            double ratio=Math.Min(1.0,Math.Min((double)maxWidth/r.Width,(double)maxHeight/r.Height));
+            int w=Math.Max(2,((int)(r.Width*ratio))&~1),h=Math.Max(2,((int)(r.Height*ratio))&~1);
+            int bitrate=h<=720?2500:h<=1080?4000:6500;
+            string enc=hardware?"-c:v h264_nvenc -preset p1 -tune ull -zerolatency 1 -rc cbr ":"-c:v libx264 -preset ultrafast -tune zerolatency -threads 4 ";
+            string args=String.Format(CultureInfo.InvariantCulture,"-hide_banner -loglevel error -nostdin -f gdigrab -framerate 30 -draw_mouse 1 -offset_x {0} -offset_y {1} -video_size {2}x{3} -i desktop -vf scale={4}:{5}:flags=fast_bilinear,format=yuv420p {6}-bf 0 -g 30 -b:v {7}k -maxrate {7}k -bufsize {8}k -profile:v main -level:v {9} -an -movflags +empty_moov+default_base_moof+frag_every_frame -flush_packets 1 -f mp4 pipe:1",r.Left,r.Top,r.Width,r.Height,w,h,enc,bitrate,bitrate/8,maxHeight>1080?"5.1":"4.2");
+            Process p=new Process();p.StartInfo=new ProcessStartInfo(exe,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};
+            p.ErrorDataReceived+=delegate{};
+            try{if(!p.Start()){p.Dispose();return null;}p.BeginErrorReadLine();return p;}catch{try{if(!p.HasExited)p.Kill();}catch{}p.Dispose();return null;}
+        }
+
+        public static byte[] Frame()
+        {
+            lock(CaptureSync)
+            {
+                if(!active)return null;
+                if(cached!=null&&(DateTime.UtcNow-lastFrame).TotalMilliseconds<30)return cached;
+                DateTime captureStarted=DateTime.UtcNow;
+                Screen s=Selected();if(s==null)return null;
+                Rectangle r=s.Bounds;
+                if(r.Width<1||r.Height<1||r.Width>10000||r.Height>10000)return null;
+                try{
+                    double ratio=Math.Min(1.0,Math.Min((double)maxWidth/r.Width,(double)maxHeight/r.Height));
+                    int width=Math.Max(1,(int)(r.Width*ratio)),height=Math.Max(1,(int)(r.Height*ratio));
+                    using(Bitmap scaled=new Bitmap(width,height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                    using(Graphics g=Graphics.FromImage(scaled))
+                    using(MemoryStream stream=new MemoryStream())
+                    {
+                        IntPtr from=GetDC(IntPtr.Zero),to=IntPtr.Zero;
+                        try{
+                            if(from==IntPtr.Zero)return null;
+                            to=g.GetHdc();
+                            SetStretchBltMode(to,3);
+                            if(!StretchBlt(to,0,0,width,height,from,r.Left,r.Top,r.Width,r.Height,0x00CC0020))return null;
+                        }finally{if(to!=IntPtr.Zero)g.ReleaseHdc(to);if(from!=IntPtr.Zero)ReleaseDC(IntPtr.Zero,from);}
+                        System.Drawing.Imaging.ImageCodecInfo jpeg=null;
+                        foreach(System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders())if(c.MimeType=="image/jpeg")jpeg=c;
+                        if(jpeg==null)return null;
+                        using(System.Drawing.Imaging.EncoderParameters p=new System.Drawing.Imaging.EncoderParameters(1))
+                        {p.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,76L);scaled.Save(stream,jpeg,p);}
+                        if(!active)return null;cached=stream.ToArray();lastFrame=captureStarted;Interlocked.Increment(ref frameSequence);return cached;
+                    }
+                }catch{return null;}
+            }
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct PointerInfo
+        {
+            public uint type,id,frame,flags; public IntPtr source,target;
+            public Point pixel,himetric,pixelRaw,himetricRaw;
+            public uint time,history;public int input;public uint keys;public ulong performance;public uint change;
+        }
+        [StructLayout(LayoutKind.Sequential)]
+        struct TouchInfo
+        {
+            public PointerInfo pointer;public uint flags,mask;
+            public int left,top,right,bottom,rawLeft,rawTop,rawRight,rawBottom;
+            public uint orientation,pressure;
+        }
+        [DllImport("user32.dll",SetLastError=true)] static extern bool InitializeTouchInjection(uint max,uint feedback);
+        [DllImport("user32.dll",SetLastError=true)] static extern bool InjectTouchInput(uint count,[In] TouchInfo[] contacts);
+        static bool touchInitialized,touchDown,dragDown;
+        static string dragOwner;
+        static DateTime dragAt;
+        static void ReleaseDrag(){if(dragDown)mouse_event(4,0,0,0,UIntPtr.Zero);dragDown=false;dragOwner=null;}
+        static Point touchPoint;
+        static string touchOwner;
+        static DateTime touchAt;
+        static readonly System.Threading.Timer TouchWatchdog=new System.Threading.Timer(delegate{
+            lock(Sync){if(touchDown&&(DateTime.UtcNow-touchAt).TotalSeconds>2)ReleaseTouch(true);if(dragDown&&(DateTime.UtcNow-dragAt).TotalSeconds>3)ReleaseDrag();}
+        },null,500,500);
+        static bool Inject(uint flags,Point p)
+        {
+            try{
+                if(!touchInitialized){touchInitialized=InitializeTouchInjection(1,3);if(!touchInitialized)return false;}
+                TouchInfo t=new TouchInfo();
+                t.pointer.type=2;t.pointer.id=1;t.pointer.flags=flags;t.pointer.pixel=p;
+                t.mask=7;t.left=p.X-2;t.top=p.Y-2;t.right=p.X+2;t.bottom=p.Y+2;t.orientation=90;t.pressure=512;
+                return InjectTouchInput(1,new TouchInfo[]{t});
+            }catch{return false;}
+        }
+        static void ReleaseTouch(bool cancel)
+        {
+            if(touchDown)Inject(0x40000U|(cancel?0x8000U:0U),touchPoint);
+            touchDown=false;touchOwner=null;
+        }
+        static bool Touch(string action,Rectangle r,double x,double y,string owner)
+        {
+            Point p=new Point(r.Left+(int)(x*(r.Width-1)),r.Top+(int)(y*(r.Height-1)));
+            if(action=="touchDown"){
+                if(touchDown&&touchOwner!=owner)return false;
+                ReleaseTouch(true);
+                if(!Inject(0x10006,p))return false;
+                touchPoint=p;touchOwner=owner;touchDown=true;touchAt=DateTime.UtcNow;return true;
+            }
+            if(!touchDown||touchOwner!=owner)return false;
+            if(action=="touchCancel"){ReleaseTouch(true);return true;}
+            if(action=="touchUp"){
+                if(p!=touchPoint&&Inject(0x20006,p))touchPoint=p;
+                bool ok=Inject(0x40000,touchPoint);touchDown=false;touchOwner=null;return ok;
+            }
+            if(!Inject(0x20006,p)){ReleaseTouch(true);return false;}
+            touchPoint=p;touchAt=DateTime.UtcNow;return true;
+        }
+        static double Coordinate(Dictionary<string,object> data,string name)
+        {
+            double n;if(!data.ContainsKey(name)||!Double.TryParse(Convert.ToString(data[name],CultureInfo.InvariantCulture),NumberStyles.Float,CultureInfo.InvariantCulture,out n)||Double.IsNaN(n)||Double.IsInfinity(n)||n<0||n>1)throw new ArgumentException("Invalid coordinate");
+            return n;
+        }
+        static void Position(Rectangle r,double x,double y){SetCursorPos(r.Left+(int)(x*(r.Width-1)),r.Top+(int)(y*(r.Height-1)));}
+        public static bool Input(string body,string owner)
+        {
+            lock(Sync)
+            {
+                if(!control||!active)return false;
+                Screen s=Selected();if(s==null||body.Length>1024)return false;
+                try{
+                    Dictionary<string,object> d=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,object>>(body);
+                    string action=Convert.ToString(d["action"]);Rectangle r=s.Bounds;
+                    if(action=="key"){
+                        string key=Convert.ToString(d["key"]);
+                        Dictionary<string,byte> keys=new Dictionary<string,byte>{{"Enter",13},{"Escape",27},{"Backspace",8},{"Tab",9},{"ArrowLeft",37},{"ArrowUp",38},{"ArrowRight",39},{"ArrowDown",40},{"Delete",46},{"Home",36},{"End",35},{"PageUp",33},{"PageDown",34},{" ",32}};
+                        byte k;if(!keys.TryGetValue(key,out k)){
+                            if(key.Length!=1)return false;char ch=Char.ToUpperInvariant(key[0]);if(!((ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')))return false;k=(byte)ch;
+                        }
+                        bool shift=key.Length==1&&Char.IsUpper(key[0]);if(shift)keybd_event(16,0,0,UIntPtr.Zero);
+                        try{keybd_event(k,0,0,UIntPtr.Zero);keybd_event(k,0,2,UIntPtr.Zero);}finally{if(shift)keybd_event(16,0,2,UIntPtr.Zero);}return true;
+                    }
+                    double x=Coordinate(d,"x"),y=Coordinate(d,"y");
+                    if(action=="dragStart"){
+                        if((dragDown&&dragOwner!=owner)||(touchDown&&touchOwner!=owner))return false;
+                        ReleaseTouch(true);ReleaseDrag();Position(r,x,y);mouse_event(2,0,0,0,UIntPtr.Zero);dragDown=true;dragOwner=owner;dragAt=DateTime.UtcNow;return true;
+                    }
+                    if(action=="dragMove"||action=="dragEnd"||action=="dragCancel"){
+                        if(!dragDown||dragOwner!=owner)return false;
+                        if(action!="dragCancel")Position(r,x,y);
+                        dragAt=DateTime.UtcNow;if(action!="dragMove")ReleaseDrag();return true;
+                    }
+                    if(dragDown|| (touchDown&&touchOwner!=owner))return false;
+                    if(action=="touchDown"||action=="touchMove"||action=="touchUp"||action=="touchCancel")return Touch(action,r,x,y,owner);
+                    if(action=="wheel"){
+                        double amount;if(!Double.TryParse(Convert.ToString(d["delta"],CultureInfo.InvariantCulture),NumberStyles.Float,CultureInfo.InvariantCulture,out amount)||Double.IsNaN(amount)||Double.IsInfinity(amount)||Math.Abs(amount)>480)return false;
+                        Position(r,x,y);mouse_event(0x800,0,0,unchecked((uint)(int)amount),UIntPtr.Zero);return true;
+                    }
+                    if(action=="drag"){
+                        double x2=Coordinate(d,"x2"),y2=Coordinate(d,"y2");Position(r,x,y);mouse_event(2,0,0,0,UIntPtr.Zero);
+                        try{for(int i=1;i<=8;i++){Position(r,x+(x2-x)*i/8,y+(y2-y)*i/8);Thread.Sleep(12);}}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}return true;
+                    }
+                    if(action!="tap"&&action!="right"&&action!="double"&&action!="scrollUp"&&action!="scrollDown")return false;
+                    Position(r,x,y);
+                    if(action=="scrollUp"||action=="scrollDown"){mouse_event(0x800,0,0,unchecked((uint)(action=="scrollUp"?120:-120)),UIntPtr.Zero);return true;}
+                    uint down=action=="right"?8U:2U,up=action=="right"?16U:4U;
+                    mouse_event(down,0,0,0,UIntPtr.Zero);mouse_event(up,0,0,0,UIntPtr.Zero);
+                    if(action=="double"){Thread.Sleep(65);mouse_event(down,0,0,0,UIntPtr.Zero);mouse_event(up,0,0,0,UIntPtr.Zero);}return true;
+                }catch{return false;}
+            }
+        }
+    }
+
+    // Relative mouse input, separate from video capture. One explicitly enabled controller.
+    internal static class PrecisionPad
+    {
+        static readonly object Sync=new object();
+        static bool enabled, dragging;
+        static string owner;
+        static long generation;
+        public static bool Enabled {get{lock(Sync)return enabled;}}
+        public static bool Busy {get{lock(Sync)return owner!=null;}}
+        [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+        [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+        static void Mouse(uint f,int x=0,int y=0,int data=0){mouse_event(f,unchecked((uint)x),unchecked((uint)y),unchecked((uint)data),UIntPtr.Zero);}
+        static void Release(){if(dragging)Mouse(4);dragging=false;}
+        public static void Start(){lock(Sync){Release();owner=null;generation++;enabled=true;}}
+        public static void Stop(){lock(Sync){enabled=false;generation++;Release();owner=null;}}
+        public static bool Open(string id,out long version){lock(Sync){version=generation;if(!enabled||owner!=null)return false;owner=id;return true;}}
+        public static bool Valid(string id,long version){lock(Sync)return enabled&&generation==version&&owner==id;}
+        public static void Close(string id,long version){lock(Sync){if(owner==id&&generation==version){Release();owner=null;}}}
+        static void Chord(params byte[] keys)
+        {
+            int pressed=0;
+            try{foreach(byte k in keys){keybd_event(k,0,0,UIntPtr.Zero);pressed++;}}
+            finally{for(int i=pressed-1;i>=0;i--)keybd_event(keys[i],0,2,UIntPtr.Zero);}
+        }
+        static bool Number(string value,int limit,out int n){return Int32.TryParse(value,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out n)&&n>=-limit&&n<=limit;}
+        public static bool Command(string id,long version,string command)
+        {
+            lock(Sync)
+            {
+                if(!enabled||owner!=id||generation!=version||command.Length>96)return false;
+                string[] p=command.Split(',');int x,y;
+                switch(p[0]){
+                    case "m":
+                        if(p.Length!=3||!Number(p[1],500,out x)||!Number(p[2],500,out y))return false;
+                        Mouse(1,x,y);return true;
+                    case "w":
+                        if(p.Length!=3||!Number(p[1],480,out x)||!Number(p[2],480,out y)||dragging)return false;
+                        if(y!=0)Mouse(0x800,0,0,y);if(x!=0)Mouse(0x1000,0,0,x);return true;
+                    case "z":
+                        if(p.Length!=2||!Number(p[1],240,out y)||dragging)return false;
+                        keybd_event(17,0,0,UIntPtr.Zero);try{Mouse(0x800,0,0,y);}finally{keybd_event(17,0,2,UIntPtr.Zero);}return true;
+                    case "down":if(p.Length!=1)return false;if(!dragging){Mouse(2);dragging=true;}return true;
+                    case "up":if(p.Length!=1)return false;Release();return true;
+                }
+                if(p.Length!=1||dragging)return false;
+                switch(p[0]){
+                    case "left":Mouse(2);Mouse(4);return true;
+                    case "right":Mouse(8);Mouse(16);return true;
+                    case "middle":Mouse(32);Mouse(64);return true;
+                    case "task":Chord(91,9);return true;
+                    case "desktop":Chord(91,68);return true;
+                    case "nextapp":Chord(18,9);return true;
+                    case "prevapp":Chord(18,16,9);return true;
+                    case "leftdesk":Chord(91,17,37);return true;
+                    case "rightdesk":Chord(91,17,39);return true;
+                    case "back":Chord(18,37);return true;
+                    case "forward":Chord(18,39);return true;
+                    case "start":Chord(91);return true;
+                    case "volumeup":Chord(175);return true;
+                    case "volumedown":Chord(174);return true;
+                    case "mute":Chord(173);return true;
+                    case "play":Chord(179);return true;
+                    case "escape":Chord(27);return true;
+                    case "none":return true;
+                    default:return false;
+                }
+            }
+        }
+    }
+
     internal class DeckServer
     {
         TcpListener listener;
@@ -750,6 +1041,8 @@ namespace StroDeck
         const string AuthCookie = "strodeck_session";
         const int SessionLifetimeSeconds = 604800;
         const int MaxPairingAttempts = 5;
+        int totalFailedPairingAttempts;
+        const int MaxGlobalPairingAttempts = 5;
 
         static readonly string Stamp = GetStamp();
 
@@ -785,9 +1078,13 @@ namespace StroDeck
         static string GeneratePairingCode()
         {
             byte[] bytes = new byte[4];
-            using (RandomNumberGenerator rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
-            uint value = BitConverter.ToUInt32(bytes, 0) % 100000000U;
-            return value.ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
+            uint value;
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                do { rng.GetBytes(bytes); value = BitConverter.ToUInt32(bytes, 0); }
+                while (value >= 4294960000U);
+            }
+            return (value % 10000U).ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         static byte[] LoadOrCreateKey(string path)
@@ -901,19 +1198,13 @@ namespace StroDeck
             return null;
         }
 
-        static string JsonString(string body, string property)
+        static string JsonString(string body,string property)
         {
-            if (body == null) return null;
-            string key = "\"" + property + "\"";
-            int i = body.IndexOf(key, StringComparison.Ordinal);
-            if (i < 0) return null;
-            int c = body.IndexOf(':', i + key.Length);
-            if (c < 0) return null;
-            int q1 = body.IndexOf('"', c + 1);
-            if (q1 < 0) return null;
-            int q2 = body.IndexOf('"', q1 + 1);
-            if (q2 < 0) return null;
-            return body.Substring(q1 + 1, q2 - q1 - 1);
+            try{
+                JavaScriptSerializer parser=new JavaScriptSerializer{MaxJsonLength=8192,RecursionLimit=8};
+                Dictionary<string,object> values=parser.Deserialize<Dictionary<string,object>>(body);
+                object result;return values!=null&&values.TryGetValue(property,out result)?result as string:null;
+            }catch{return null;}
         }
 
         bool IsAllowedHost(string host, IPAddress localAddress)
@@ -953,11 +1244,12 @@ namespace StroDeck
             {
                 int attempts;
                 pairingAttempts.TryGetValue(remoteAddress, out attempts);
-                if (attempts >= MaxPairingAttempts) return false;
+                if (attempts >= MaxPairingAttempts || totalFailedPairingAttempts >= MaxGlobalPairingAttempts) return false;
                 if (failedAttempt)
                 {
                     if (attempts == 0 && pairingAttempts.Count >= 1024) return false;
                     pairingAttempts[remoteAddress] = attempts + 1;
+                    totalFailedPairingAttempts++;
                 }
                 return true;
             }
@@ -1019,6 +1311,7 @@ namespace StroDeck
         public void Stop()
         {
             Running = false;
+            PrecisionPad.Stop();
             if (Now != null) Now.Stop();
             try { if (listener != null) listener.Stop(); }
             catch { }
@@ -1087,12 +1380,18 @@ namespace StroDeck
             sb.Append("\",\"bgpos\":\"").Append(Esc(c.BackgroundPos));
             sb.Append("\",\"clock\":\"").Append(Esc(c.ClockStyle));
             sb.Append("\",\"clockfmt\":\"").Append(Esc(c.ClockFormat));
+            sb.Append("\",\"clockanim\":\"").Append(Esc(c.ClockAnimation));
+            sb.Append("\",\"clocksize\":\"").Append(Esc(c.ClockSize));
+            sb.Append("\",\"clockseconds\":\"").Append(Esc(c.ClockSeconds));
+            sb.Append("\",\"clockdate\":\"").Append(Esc(c.ClockDate));
             sb.Append("\",\"cols\":").Append(c.Cols);
             sb.Append(",\"rows\":").Append(c.Rows);
             sb.Append(",\"pages\":").Append(c.Pages);
             string streamId; string videoMode = VideoRelay.State(out streamId);
             sb.Append(",\"videoMode\":\"").Append(videoMode).Append("\",\"videoId\":\"").Append(streamId).Append("\"");
             sb.Append(",\"videoOnly\":").Append(c.VideoOnly ? "true" : "false");
+            sb.Append(",\"monitorLayout\":").Append(MonitorLayout.Json());
+            sb.Append(",\"monitorPoster\":\"").Append(Esc(MonitorLayout.Poster(c.Background))).Append("\"");
             sb.Append(",\"buttons\":[");
             for (int i = 0; i < c.Buttons.Count; i++)
             {
@@ -1118,19 +1417,7 @@ namespace StroDeck
             return -1;
         }
 
-        static string JsonId(string body)
-        {
-            if (body == null) return null;
-            int i = body.IndexOf("\"id\"", StringComparison.Ordinal);
-            if (i < 0) return null;
-            int c = body.IndexOf(':', i);
-            if (c < 0) return null;
-            int q1 = body.IndexOf('"', c + 1);
-            if (q1 < 0) return null;
-            int q2 = body.IndexOf('"', q1 + 1);
-            if (q2 < 0) return null;
-            return body.Substring(q1 + 1, q2 - q1 - 1);
-        }
+        static string JsonId(string body){return JsonString(body,"id");}
 
         bool IsAuthorizedAction(Dictionary<string, string> headers, string host, IPAddress localAddress)
         {
@@ -1154,8 +1441,10 @@ namespace StroDeck
                     MemoryStream ms = new MemoryStream();
                     byte[] buf = new byte[4096];
                     int headerEnd = -1;
+                    Stopwatch requestClock=Stopwatch.StartNew();
                     while (headerEnd < 0)
                     {
+                        if(requestClock.ElapsedMilliseconds>10000)return;
                         int n = ns.Read(buf, 0, buf.Length);
                         if (n <= 0) return;
                         ms.Write(buf, 0, n);
@@ -1200,6 +1489,7 @@ namespace StroDeck
                     int bodyStart = headerEnd + 4;
                     while ((int)ms.Length - bodyStart < contentLength)
                     {
+                        if(requestClock.ElapsedMilliseconds>10000)return;
                         int n = ns.Read(buf, 0, buf.Length);
                         if (n <= 0) break;
                         ms.Write(buf, 0, n);
@@ -1237,6 +1527,56 @@ namespace StroDeck
                             SendFile(ns, file, mime, headers.ContainsKey("Range") ? headers["Range"] : null);
                         else Send(ns, 404, "text/plain", Encoding.UTF8.GetBytes("Video is not ready"));
                     }
+                    else if (method == "GET" && path == "/api/trackpad/status")
+                    {
+                        string token=headers.ContainsKey("Cookie")?CookieValue(headers["Cookie"]):null;
+                        if(!IsValidSession(token))Send(ns,403,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else Send(ns,200,"application/json",Encoding.UTF8.GetBytes("{\"enabled\":"+(PrecisionPad.Enabled?"true":"false")+",\"busy\":"+(PrecisionPad.Busy?"true":"false")+"}"));
+                    }
+                    else if (method == "GET" && path == "/api/trackpad/socket")
+                    {
+                        if(!IsAuthorizedAction(headers,host,localAddress)||!PrecisionPad.Enabled)Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair and enable trackpad on the PC"));
+                        else if(contentLength!=0||data.Length!=bodyStart)Send(ns,400,"text/plain",Encoding.UTF8.GetBytes("Invalid upgrade"));
+                        else ServeTrackpad(client,ns,headers);
+                    }
+                    else if (method == "GET" && path == "/api/screen/status")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if (!IsValidSession(token)) Send(ns,403,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else Send(ns,200,"application/json",Encoding.UTF8.GetBytes("{\"active\":"+(ScreenShare.Active?"true":"false")+",\"control\":"+(ScreenShare.ControlEnabled?"true":"false")+",\"height\":"+ScreenShare.Height+",\"generation\":"+ScreenShare.Generation+"}"));
+                    }
+                    else if (method == "GET" && path == "/api/screen/video")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if(!IsValidSession(token))Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair this browser"));
+                        else if(!ScreenShare.Active || !ScreenShare.TryStream())Send(ns,404,"text/plain",Encoding.UTF8.GetBytes("Sharing is off or busy"));
+                        else try{client.NoDelay=true;client.SendTimeout=2500;SendScreenVideo(ns,token);}finally{ScreenShare.EndStream();}
+                    }
+                    else if (method == "GET" && path == "/api/screen/stream")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if(!IsValidSession(token))Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair this browser"));
+                        else if(!ScreenShare.Active || !ScreenShare.TryStream())Send(ns,404,"text/plain",Encoding.UTF8.GetBytes("Sharing is off or busy"));
+                        else try{client.NoDelay=true;SendScreenStream(ns,token);}finally{ScreenShare.EndStream();}
+                    }
+                    else if (method == "GET" && path == "/api/screen/frame")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if (!IsValidSession(token)) Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair this browser"));
+                        else { byte[] frame=ScreenShare.Frame(); if(frame==null)Send(ns,404,"text/plain",Encoding.UTF8.GetBytes("Sharing is off"));else Send(ns,200,"image/jpeg",frame); }
+                    }
+                    else if (method == "POST" && path == "/api/screen/input")
+                    {
+                        if(!IsAuthorizedAction(headers,host,localAddress)||!ScreenShare.ControlEnabled)Send(ns,403,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else if(!headers.ContainsKey("Content-Type")||!headers["Content-Type"].StartsWith("application/json",StringComparison.OrdinalIgnoreCase)||!ScreenShare.Input(body,headers.ContainsKey("Cookie")?CookieValue(headers["Cookie"]):""))Send(ns,400,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else Send(ns,200,"application/json",Encoding.UTF8.GetBytes("{\"ok\":true}"));
+                    }
+                    else if (method == "GET" && path == "/api/monitor")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if (!IsValidSession(token)) Send(ns, 403, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false,\"msg\":\"Pair this browser\"}"));
+                        else Send(ns, 200, "application/json", Encoding.UTF8.GetBytes(PcMonitor.Snapshot().Json()));
+                    }
                     else if (method == "GET" && path == "/api/state")
                     {
                         Send(ns, 200, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(StateJson()));
@@ -1259,7 +1599,7 @@ namespace StroDeck
                         {
                             string remoteAddress = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
                             string code = JsonString(body, "code");
-                            bool validCode = FixedTimeEquals(code, PairingCode);
+                            bool validCode = code != null && code.Length == 4 && FixedTimeEquals(code, PairingCode);
                             if (!AllowPairingAttempt(remoteAddress, !validCode) || !validCode)
                             {
                                 Send(ns, 403, "application/json; charset=utf-8",
@@ -1300,6 +1640,8 @@ namespace StroDeck
                                 DeckButton button = Config.Buttons[idx];
                                 if (actionRunner != null)
                                     msg = actionRunner(button);
+                                else if(String.Equals(button.Action,"cmd",StringComparison.OrdinalIgnoreCase)||String.Equals(button.Action,"powershell",StringComparison.OrdinalIgnoreCase))
+                                    msg="Error: shell actions are local-only in this release";
                                 else if (button.Action == "media" &&
                                     (button.Target == "play" || button.Target == "next" || button.Target == "prev"))
                                     msg = Now.Control(button.Target == "play" ? "toggle" : button.Target)
@@ -1379,7 +1721,7 @@ namespace StroDeck
                         else
                         {
                             string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "backgrounds", name);
-                            if (File.Exists(file))
+                            if (SafeMediaFile(file))
                                 SendFile(ns, file, MimeFor(name), headers.ContainsKey("Range") ? headers["Range"] : null);
                             else Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
@@ -1394,7 +1736,7 @@ namespace StroDeck
                         else
                         {
                             string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icons", name);
-                            if (File.Exists(file)) Send(ns, 200, MimeFor(name), File.ReadAllBytes(file));
+                            if (SafeMediaFile(file)&&new FileInfo(file).Length<=8*1024*1024) Send(ns, 200, MimeFor(name), File.ReadAllBytes(file));
                             else Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
                     }
@@ -1409,6 +1751,8 @@ namespace StroDeck
                 LastError = "Request failed: " + ex.GetType().Name;
             }
         }
+
+        static bool SafeMediaFile(string file){try{return File.Exists(file)&&(File.GetAttributes(file)&FileAttributes.ReparsePoint)==0&&(File.GetAttributes(Path.GetDirectoryName(file))&FileAttributes.ReparsePoint)==0;}catch{return false;}}
 
         static bool IsSafeMediaName(string name)
         {
@@ -1554,6 +1898,115 @@ namespace StroDeck
             ns.Flush();
         }
 
+        static bool HeaderToken(Dictionary<string,string> h,string name,string token)
+        {
+            if(!h.ContainsKey(name))return false;
+            foreach(string p in h[name].Split(','))if(p.Trim().Equals(token,StringComparison.OrdinalIgnoreCase))return true;
+            return false;
+        }
+        static byte[] ReadExact(Stream s,int n)
+        {
+            byte[] b=new byte[n];int offset=0;
+            while(offset<n){int k=s.Read(b,offset,n-offset);if(k<=0)throw new EndOfStreamException();offset+=k;}
+            return b;
+        }
+        static void PadFrame(Stream s,int op,byte[] data)
+        {
+            if(data.Length>125)throw new InvalidDataException();
+            byte[] frame=new byte[2+data.Length];frame[0]=(byte)(0x80|op);frame[1]=(byte)data.Length;
+            Buffer.BlockCopy(data,0,frame,2,data.Length);s.Write(frame,0,frame.Length);
+        }
+        void ServeTrackpad(TcpClient client,NetworkStream ns,Dictionary<string,string> headers)
+        {
+            string key=headers.ContainsKey("Sec-WebSocket-Key")?headers["Sec-WebSocket-Key"]:null;
+            bool valid=false;try{valid=key!=null&&Convert.FromBase64String(key).Length==16;}catch{}
+            if(!valid||!HeaderToken(headers,"Connection","upgrade")||!HeaderToken(headers,"Upgrade","websocket")||!headers.ContainsKey("Sec-WebSocket-Version")||headers["Sec-WebSocket-Version"]!="13"){
+                Send(ns,400,"text/plain",Encoding.UTF8.GetBytes("Invalid WebSocket handshake"));return;
+            }
+            string id=Guid.NewGuid().ToString("N");long version;
+            if(!PrecisionPad.Open(id,out version)){Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Trackpad busy or disabled"));return;}
+            string token=CookieValue(headers["Cookie"]);
+            try{
+                client.NoDelay=true;client.ReceiveTimeout=3500;client.SendTimeout=2000;
+                string accept;
+                using(SHA1 sha=SHA1.Create())accept=Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                byte[] upgrade=Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n");
+                ns.Write(upgrade,0,upgrade.Length);
+                Stopwatch window=Stopwatch.StartNew();int count=0;
+                UTF8Encoding strict=new UTF8Encoding(false,true);
+                while(Running&&PrecisionPad.Valid(id,version)&&IsValidSession(token)){
+                    byte[] header=ReadExact(ns,2);
+                    int op=header[0]&15,len=header[1]&127;
+                    if((header[0]&0xf0)!=0x80||(header[1]&128)==0||len>125||(op!=1&&op!=8&&op!=9&&op!=10))break;
+                    byte[] mask=ReadExact(ns,4),payload=ReadExact(ns,len);
+                    for(int i=0;i<len;i++)payload[i]^=mask[i&3];
+                    if(!Running||!PrecisionPad.Valid(id,version)||!IsValidSession(token))break;
+                    if(op==8){PadFrame(ns,8,new byte[0]);return;}
+                    if(window.ElapsedMilliseconds>=1000){window.Restart();count=0;}
+                    if(++count>240)break;
+                    if(op==9){PadFrame(ns,10,payload);continue;}if(op==10)continue;
+                    string msg=strict.GetString(payload);
+                    if(msg.StartsWith("p,",StringComparison.Ordinal)&&msg.Length<=32){PadFrame(ns,1,payload);continue;}
+                    if(!PrecisionPad.Command(id,version,msg))break;
+                }
+                try{PadFrame(ns,8,new byte[0]);}catch{}
+            }catch{}finally{PrecisionPad.Close(id,version);}
+        }
+        void SendScreenVideo(NetworkStream ns,string token)
+        {
+            long generation=ScreenShare.Generation;
+            bool sent=false;
+            foreach(bool hardware in new bool[]{true,false})
+            {
+                Process encoder=ScreenShare.StartEncoder(hardware);
+                if(encoder==null)continue;
+                try{
+                    byte[] buffer=new byte[65536];Stream input=encoder.StandardOutput.BaseStream;
+                    while(Running&&ScreenShare.Active&&generation==ScreenShare.Generation&&IsValidSession(token))
+                    {
+                        IAsyncResult read=input.BeginRead(buffer,0,buffer.Length,null,null);
+                        Stopwatch timeout=Stopwatch.StartNew();
+                        using(WaitHandle wait=read.AsyncWaitHandle){
+                            while(!wait.WaitOne(200)){
+                                if(!Running||!ScreenShare.Active||generation!=ScreenShare.Generation||!IsValidSession(token)||timeout.ElapsedMilliseconds>5000)return;
+                            }
+                            int count=input.EndRead(read);if(count<=0)break;
+                            if(!sent){
+                                // FFmpeg writes an initialization segment before some encoders report errors.
+                                // Once the HTTP stream starts, reconnect/fallback is handled by the browser.
+                                byte[] header=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n");
+                                ns.Write(header,0,header.Length);sent=true;
+                            }
+                            if(!ScreenShare.Active||generation!=ScreenShare.Generation)break;
+                            ns.Write(buffer,0,count);ns.Flush();
+                        }
+                    }
+                }catch{if(sent)return;}
+                finally{try{if(!encoder.HasExited){encoder.Kill();encoder.WaitForExit(1000);}}catch{}encoder.Dispose();}
+                if(sent||!ScreenShare.Active||generation!=ScreenShare.Generation)return;
+            }
+            if(!sent)Send(ns,503,"text/plain",Encoding.UTF8.GetBytes("Video encoder unavailable"));
+        }
+        void SendScreenStream(NetworkStream ns,string token)
+        {
+            byte[] header=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=stroframe\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n");
+            ns.Write(header,0,header.Length);
+            long last=-1,generation=ScreenShare.Generation;
+            Stopwatch clock=Stopwatch.StartNew();double next=0;
+            while(Running&&ScreenShare.Active&&generation==ScreenShare.Generation&&IsValidSession(token))
+            {
+                byte[] frame=ScreenShare.Frame();long seq=ScreenShare.Sequence;
+                if(frame==null||!ScreenShare.Active)break;
+                if(seq==last){Thread.Sleep(1);continue;}
+                {
+                    byte[] part=Encoding.ASCII.GetBytes("--stroframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+frame.Length.ToString(CultureInfo.InvariantCulture)+"\r\n\r\n");
+                    ns.Write(part,0,part.Length);ns.Write(frame,0,frame.Length);ns.WriteByte(13);ns.WriteByte(10);ns.Flush();last=seq;
+                }
+                next+=1000.0/30;
+                double delay=next-clock.Elapsed.TotalMilliseconds;
+                if(delay>1)Thread.Sleep((int)delay);else if(delay< -33)next=clock.Elapsed.TotalMilliseconds;
+            }
+        }
         static void Send(NetworkStream ns, int code, string contentType, byte[] body)
         {
             Send(ns, code, contentType, body, null);

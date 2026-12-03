@@ -1,0 +1,49 @@
+name: Validate v1.0.4
+on:
+  push:
+    branches: ['development/v1.0.4']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and test
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_network_selection.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Network tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_deck_server.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Authorization tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_features.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Feature tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_ui_controls.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'UI controls failed' }
+          node -e "const s=require('fs').readFileSync('deck.html','utf8');const a=s.indexOf('<script>');const b=s.indexOf('</script>',a);if(a<0||b<0)throw Error('Script missing');new Function(s.slice(a+8,b));console.log('Browser JavaScript syntax passed')"
+          if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax failed' }
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_updates.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Updater checks failed" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+      - name: Browser profile and pairing checks
+        shell: powershell
+        run: |
+          $testDeps = Join-Path $env:RUNNER_TEMP 'stro-browser-tests'
+          npm.cmd install --prefix $testDeps --no-save --ignore-scripts playwright@1.51.1
+          if ($LASTEXITCODE -ne 0) { throw 'Browser test dependencies failed' }
+          $env:NODE_PATH = Join-Path $testDeps 'node_modules'
+          node tests/browser_profiles.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Browser tests failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stro-Deck-v1.0.4-validation
+          path: release/Stro-Deck-v1.0.4.zip
+          if-no-files-found: error
