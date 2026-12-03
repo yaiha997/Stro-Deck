@@ -480,7 +480,7 @@ namespace StroDeck
             return extensionsType;
         }
 
-        static object Await(object op, Type declared)
+        internal static object Await(object op, Type declared)
         {
             if (op == null || declared == null || !declared.IsGenericType) return null;
             Type resultType = declared.GetGenericArguments()[0];

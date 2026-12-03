@@ -23,6 +23,7 @@ Lightweight, local-first control surface for phones, tablets and smart displays.
 | Precision Trackpad | Relative pointer, one-to-four-finger gestures, configurable shortcuts over WebSocket |
 | Clock | Eight visible styles, optional seconds, date/day, size and minute-change animations |
 | Video | Silent supported media backgrounds and looping cached clips |
+| Smart display connection | Find and save a display, reconnect by device identity, and optionally start Windows Mobile Hotspot at sign-in |
 | Updates | Manual or daily GitHub checks (can be disabled); SHA-256 verified downloads, manual installation |
 
 ## Interface
@@ -44,6 +45,17 @@ The following screenshots use demonstration data, not private device details.
 Download the Windows ZIP from Releases, extract to a writable folder, and run Stro-Deck.exe. Open the deck link on a trusted local network, and pair using the four-digit code shown in Settings. On Windows, closing the editor hides it to the system tray; click its tray icon, or launch the app again, to restore it. Use Exit to stop the service. Startup in the tray is optional.
 
 For updates, check the release SHA-256, close the application, and replace program files in the existing installation. Preserve deck-config.txt, icons, backgrounds and local settings. The app never automatically executes unsigned update packages.
+
+## Connect a smart display
+
+1. Turn on Windows Mobile Hotspot and connect your compatible Google Cast display to it.
+2. In Settings ? Cast to display, choose **Find displays**, select your display, then **Save display**.
+3. Leave **Keep casting** and **Reconnect to saved display automatically** enabled to reconnect when its IP changes.
+4. Enable **Start Windows hotspot at sign-in** if you want Stro-Deck to start the hotspot after signing in. Disable it to prevent Stro-Deck from starting the hotspot automatically. This does not turn off an already running hotspot.
+
+Discovery is restricted to the active private hotspot subnet (up to 256 addresses). The saved device UUID prevents automatic selection of an unrelated display; this is not cryptographic device authentication. The hotspot uses Windows' existing network settings, and the feature does not change its password. Casting requires Python with CATT installed (`py -3 -m pip install catt`); the hotspot feature uses the native Windows tethering API and requires compatible hardware and a connection profile. Startup follows Windows sign-in, not pre-login boot.
+
+Existing v1.0.4 users: this is a refreshed build with the same version number. Download and extract the updated ZIP manually because version-based update checks do not report same-version replacements.
 
 ## Requirements
 

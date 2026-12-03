@@ -50,7 +50,11 @@ namespace StroDeck
         Button btnColor;
         Button btnToggle;
         DarkStepper numCols, numRows, numPages;
-        UiCheck chkCastOn;
+        UiCheck chkCastOn, chkAutoDisplay, chkHotspotLogin;
+        volatile bool hotspotAllowed;
+        DarkCombo displayChoices;
+        Label savedDisplay;
+        List<Caster.DisplayDevice> discoveredDisplays=new List<Caster.DisplayDevice>();
         System.Windows.Forms.Timer netTimer, uiTimer;
         NotifyIcon tray;
         ContextMenuStrip trayMenu;
@@ -144,12 +148,23 @@ namespace StroDeck
             RebuildGrid();
 
             caster = new Caster();
-            caster.DeviceIp = cfg.CastIp;
+            caster.DeviceIp=cfg.CastIp;caster.Identity=cfg.CastIdentity;caster.AutoConnect=cfg.CastAuto;
+            caster.Found+=delegate(Caster.DisplayDevice d){try{BeginInvoke(new MethodInvoker(delegate{
+                if(!cfg.CastAuto||cfg.CastIdentity!=d.uuid||cfg.CastIp==d.host)return;
+                cfg.CastIp=d.host;txtCastIp.Text=d.host;DeckConfig.Save(cfg,configPath);
+            }));}catch{}};
             caster.Enabled = false;
             caster.Start();
 
             SetupTray();
             StartServer();
+            hotspotAllowed=cfg.HotspotAtLogin;
+            if(trayArg&&hotspotAllowed)ThreadPool.QueueUserWorkItem(delegate{
+                for(int i=0;i<6&&!exiting&&hotspotAllowed;i++){
+                    try{if(Caster.StartHotspot(delegate{return hotspotAllowed&&!exiting;})){caster.Wake();break;}}catch{}
+                    for(int j=0;j<15&&!exiting&&hotspotAllowed;j++)Thread.Sleep(1000);
+                }
+            });
             if (cfg.VideoEnabled && VideoRelay.ValidUrl(cfg.VideoUrl)) { try { VideoRelay.Start(cfg.VideoUrl, cfg.VideoHeight); } catch { } }
             UpdateCastStatus();
 
@@ -913,7 +928,7 @@ namespace StroDeck
             TableLayoutPanel connectionRows=SettingsCard(out connection,"Connection","Local network access",5);
             TableLayoutPanel layoutRows=SettingsCard(out layout,"Deck layout","Default grid on connected displays",3);
             TableLayoutPanel appearanceRows=SettingsCard(out appearance,"Appearance","Background and clock",9);
-            TableLayoutPanel castingRows=SettingsCard(out casting,"Cast to display","Connect a compatible smart display",3);
+            TableLayoutPanel castingRows=SettingsCard(out casting,"Cast to display","Choose a display, then set your connection preferences.",8);
             sections.Controls.Add(connection,0,0); sections.Controls.Add(layout,1,0);
             sections.Controls.Add(appearance,0,1); sections.Controls.Add(casting,1,1);
 
@@ -949,9 +964,35 @@ namespace StroDeck
                 };
             }
 
-            SettingsRow(castingRows,2,"Display IP",txtCastIp);
-            SettingsRow(castingRows,3,null,SettingsActions(castNow,chkCastOn));
-            SettingsRow(castingRows,4,"Status",lblCast);
+            savedDisplay=FieldLabel(String.IsNullOrEmpty(cfg.CastName)?"No saved display":cfg.CastName);
+            SettingsRow(castingRows,2,"Saved display",savedDisplay);
+            displayChoices=new DarkCombo();displayChoices.Items.Add("Scan to find displays");displayChoices.SelectedIndex=0;
+            SettingsRow(castingRows,3,null,displayChoices);
+            Button scan=MakeButton("Find displays",120,null);
+            Button choose=MakeButton("Save display",120,delegate{SaveDiscoveredDisplay();});
+            scan.Click+=delegate{
+                scan.Enabled=false;choose.Enabled=false;displayChoices.Items.Clear();displayChoices.Items.Add("Searching hotspot...");displayChoices.SelectedIndex=0;
+                ThreadPool.QueueUserWorkItem(delegate{
+                    List<Caster.DisplayDevice> devices=null;string message="";
+                    try{devices=caster.Scan("","");}catch(Exception ex){message=ex.Message;}
+                    try{BeginInvoke(new MethodInvoker(delegate{
+                        discoveredDisplays=devices??new List<Caster.DisplayDevice>();displayChoices.Items.Clear();
+                        foreach(Caster.DisplayDevice d in discoveredDisplays)displayChoices.Items.Add(d.ToString());
+                        if(displayChoices.Items.Count==0)displayChoices.Items.Add(String.IsNullOrEmpty(message)?"No displays found":message);
+                        displayChoices.SelectedIndex=0;scan.Enabled=true;choose.Enabled=discoveredDisplays.Count>0;
+                    }));}catch{}
+                });
+            };
+            choose.Enabled=false;SettingsRow(castingRows,4,null,SettingsActions(scan,choose));
+            chkAutoDisplay=new UiCheck();chkAutoDisplay.Text="Reconnect to saved display automatically";chkAutoDisplay.Checked=cfg.CastAuto;
+            chkAutoDisplay.CheckedChanged+=delegate{if(loadingFields)return;if(chkAutoDisplay.Checked&&String.IsNullOrEmpty(cfg.CastIdentity)){chkAutoDisplay.Checked=false;lblCast.Text="Find and save your display first";return;}cfg.CastAuto=chkAutoDisplay.Checked;if(caster!=null){caster.AutoConnect=cfg.CastAuto;caster.Wake();}DeckConfig.Save(cfg,configPath);};
+            SettingsRow(castingRows,5,null,chkAutoDisplay);
+            chkHotspotLogin=new UiCheck();chkHotspotLogin.Text="Start Windows hotspot at sign-in";chkHotspotLogin.Checked=cfg.HotspotAtLogin;
+            chkHotspotLogin.CheckedChanged+=delegate{if(loadingFields)return;cfg.HotspotAtLogin=chkHotspotLogin.Checked;hotspotAllowed=cfg.HotspotAtLogin;if(cfg.HotspotAtLogin){SetStartWithWindows(true);if(!IsStartWithWindows()){cfg.HotspotAtLogin=false;hotspotAllowed=false;chkHotspotLogin.Checked=false;}}DeckConfig.Save(cfg,configPath);};
+            SettingsRow(castingRows,6,null,chkHotspotLogin);
+            SettingsRow(castingRows,7,"Manual IP",txtCastIp);
+            SettingsRow(castingRows,8,null,SettingsActions(castNow,chkCastOn));
+            SettingsRow(castingRows,9,"Status",lblCast);
             card.Dispose(); host.Controls.Add(sections);
 
             return host;
@@ -1412,6 +1453,14 @@ namespace StroDeck
             },null,Timeout.Infinite,false);
         }
 
+        void SaveDiscoveredDisplay(){
+            int i=displayChoices.SelectedIndex;if(i<0||i>=discoveredDisplays.Count)return;
+            Caster.DisplayDevice d=discoveredDisplays[i];Guid id;if(!Guid.TryParse(d.uuid,out id))return;
+            cfg.CastIdentity=id.ToString();cfg.CastName=d.name;cfg.CastIp=d.host;txtCastIp.Text=d.host;savedDisplay.Text=d.name;
+            caster.Identity=cfg.CastIdentity;caster.DeviceIp=d.host;
+            chkAutoDisplay.Checked=true;cfg.CastAuto=true;caster.AutoConnect=true;
+            SetCastEnabled(true);caster.CastNow();DeckConfig.Save(cfg,configPath);
+        }
         void SetCastEnabled(bool on)
         {
             if (syncingCast) return;
@@ -1436,7 +1485,10 @@ namespace StroDeck
             if (txtCastIp == null) return;
             string ip = txtCastIp.Text.Trim();
             if (ip == cfg.CastIp) return;
-            cfg.CastIp = ip;
+            cfg.CastIp=ip;cfg.CastIdentity="";cfg.CastName="";cfg.CastAuto=false;
+            if(chkAutoDisplay!=null)chkAutoDisplay.Checked=false;
+            if(savedDisplay!=null)savedDisplay.Text="No saved display";
+            if(caster!=null){caster.Identity="";caster.AutoConnect=false;}
             DeckConfig.Save(cfg, configPath);
             if (caster != null)
             {
@@ -1480,7 +1532,7 @@ namespace StroDeck
                 {
                     if (k == null) return;
                     if (on) k.SetValue(RunName, "\"" + Application.ExecutablePath + "\" --tray");
-                    else k.DeleteValue(RunName, false);
+                    else {k.DeleteValue(RunName,false);cfg.HotspotAtLogin=false;hotspotAllowed=false;if(chkHotspotLogin!=null)chkHotspotLogin.Checked=false;DeckConfig.Save(cfg,configPath);}
                 }
                 lblResult.Text = on ? "Will start with Windows" : "Start with Windows off";
                 RefreshTrayState();

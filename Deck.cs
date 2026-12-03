@@ -42,6 +42,8 @@ namespace StroDeck
         public string ClockAnimation="fade", ClockSize="medium", ClockSeconds="off", ClockDate="full";
         public string CastIp = "";
         public bool CastOn = false;
+        public bool CastAuto=false, HotspotAtLogin=false;
+        public string CastIdentity="", CastName="";
         public bool StartInTray = false;
         public List<DeckButton> Buttons = new List<DeckButton>();
 
@@ -140,6 +142,10 @@ namespace StroDeck
                     else if(line.StartsWith("clockdate="))c.ClockDate=B64D(line.Substring(10));
                     else if (line.StartsWith("castip=")) c.CastIp = B64D(line.Substring(7));
                     else if (line.StartsWith("caston=")) c.CastOn = line.Substring(7).Trim() == "1";
+                    else if(line.StartsWith("castauto="))c.CastAuto=line.Substring(9)=="1";
+                    else if(line.StartsWith("hotspotlogin="))c.HotspotAtLogin=line.Substring(13)=="1";
+                    else if(line.StartsWith("castidentity="))c.CastIdentity=B64D(line.Substring(13));
+                    else if(line.StartsWith("castname="))c.CastName=B64D(line.Substring(9));
                     else if (line.StartsWith("starttray=")) c.StartInTray = line.Substring(10).Trim() == "1";
                     else if (line.StartsWith("videourl=")) c.VideoUrl = B64D(line.Substring(9));
                     else if (line.StartsWith("videoheight=")) c.VideoHeight = ParseInt(line.Substring(12), 480);
@@ -196,6 +202,10 @@ namespace StroDeck
             sb.AppendLine("clockdate="+B64E(c.ClockDate));
             sb.AppendLine("castip=" + B64E(c.CastIp));
             sb.AppendLine("caston=" + (c.CastOn ? "1" : "0"));
+            sb.AppendLine("castauto="+(c.CastAuto?"1":"0"));
+            sb.AppendLine("hotspotlogin="+(c.HotspotAtLogin?"1":"0"));
+            sb.AppendLine("castidentity="+B64E(c.CastIdentity));
+            sb.AppendLine("castname="+B64E(c.CastName));
             sb.AppendLine("starttray=" + (c.StartInTray ? "1" : "0"));
             foreach (DeckButton b in c.Buttons)
             {
@@ -561,6 +571,91 @@ namespace StroDeck
         public volatile bool Enabled;
         public volatile string LastStatus = "Off";
         public string CattPath;
+        public volatile bool AutoConnect;
+        public volatile string Identity="";
+        public event Action<DisplayDevice> Found;
+        string lastTarget="";
+        public sealed class DisplayDevice {
+            public string host{get;set;} public string uuid{get;set;} public string name{get;set;} public string model{get;set;}
+            public override string ToString(){return name+" - "+model+" ("+host+")";}
+        }
+        internal static string[] Hotspot(){
+            try{
+                List<string[]> list=new List<string[]>();
+                foreach(NetworkInterface n in NetworkInterface.GetAllNetworkInterfaces()){
+                    if(n.OperationalStatus!=OperationalStatus.Up||n.Description.IndexOf("Wi-Fi Direct",StringComparison.OrdinalIgnoreCase)<0)continue;
+                    foreach(UnicastIPAddressInformation a in n.GetIPProperties().UnicastAddresses){
+                        if(a.Address.AddressFamily!=AddressFamily.InterNetwork||a.IPv4Mask==null||a.IPv4Mask.ToString()!="255.255.255.0")continue;
+                        byte[] b=a.Address.GetAddressBytes();
+                        if(!(b[0]==10||(b[0]==172&&b[1]>=16&&b[1]<=31)||(b[0]==192&&b[1]==168)))continue;
+                        string[] candidate={a.Address.ToString(),a.IPv4Mask.ToString()};
+                        if(candidate[0]=="192.168.137.1")return candidate;
+                        list.Add(candidate);
+                    }
+                }
+                if(list.Count==1)return list[0];
+            }catch{}
+            return null;
+        }
+        static bool ValidIp(string s){IPAddress a;return IPAddress.TryParse(s,out a)&&a.AddressFamily==AddressFamily.InterNetwork&&a.ToString()==s;}
+        public List<DisplayDevice> Scan(string previous,string identity)
+        {
+            string[] h=Hotspot();if(h==null)throw new InvalidOperationException("Turn on Windows Mobile Hotspot first.");
+            string python=Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(CattPath))??"","python.exe");
+            string script=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"cast_discovery.py");
+            if(!File.Exists(python)||!File.Exists(script))throw new IOException("Install the casting dependencies first.");
+            Guid id;if(!String.IsNullOrEmpty(identity)&&!Guid.TryParse(identity,out id))throw new IOException("Invalid saved display.");
+            string result=RunBounded(python,"\""+script+"\" "+h[0]+" "+h[1]+" \""+(ValidIp(previous)?previous:"")+"\" \""+identity+"\"",22000);
+            if(result==null)throw new IOException("Display scan timed out.");
+            List<DisplayDevice> all=new JavaScriptSerializer().Deserialize<List<DisplayDevice>>(result);
+            return all??new List<DisplayDevice>();
+        }
+        internal static DisplayDevice Match(List<DisplayDevice> devices,string identity){
+            if(String.IsNullOrEmpty(identity)||devices==null)return null;
+            foreach(DisplayDevice d in devices)if(d!=null&&ValidIp(d.host)&&String.Equals(d.uuid,identity,StringComparison.OrdinalIgnoreCase))return d;
+            return null;
+        }
+        bool Resolve(){
+            string id=Identity;
+            if(String.IsNullOrEmpty(id)){LastStatus="Choose a display first";return false;}
+            if(Hotspot()==null){LastStatus="Waiting for Windows hotspot";return false;}
+            LastStatus="Finding saved display...";
+            DisplayDevice d=Match(Scan(DeviceIp,id),id);
+            if(!running||!Enabled||!AutoConnect||id!=Identity)return false;
+            if(d==null){LastStatus="Waiting for saved display";return false;}
+            if(DeviceIp!=d.host)forceCast=true;
+            DeviceIp=d.host;Action<DisplayDevice> f=Found;if(f!=null)f(d);return true;
+        }
+        internal static string RunBounded(string exe,string args,int ms){
+            using(Process p=Process.Start(new ProcessStartInfo(exe,args){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true})){
+                var output=p.StandardOutput.ReadToEndAsync();var error=p.StandardError.ReadToEndAsync();
+                if(!p.WaitForExit(ms)){try{p.Kill();}catch{}return null;}
+                if(!output.Wait(1500)||!error.Wait(1500)||p.ExitCode!=0)return null;
+                return output.Result;
+            }
+        }
+        // Use the Windows WinRT tethering API in-process, respecting system permissions.
+        public static string HotspotState(bool start,Func<bool> allowed){
+            Type network=Type.GetType("Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType=WindowsRuntime",true);
+            Type manager=Type.GetType("Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager, Windows.Networking.NetworkOperators, ContentType=WindowsRuntime",true);
+            object profile=network.GetMethod("GetInternetConnectionProfile").Invoke(null,null);
+            if(profile==null)return "Waiting for internet connection";
+            object tether=null;
+            foreach(var method in manager.GetMethods()){
+                if(method.Name=="CreateFromConnectionProfile"&&method.GetParameters().Length==1){tether=method.Invoke(null,new object[]{profile});break;}
+            }
+            if(tether==null)return "Hotspot unavailable";
+            var state=manager.GetProperty("TetheringOperationalState");
+            string current=Convert.ToString(state.GetValue(tether,null));
+            if(!start||current=="On"||current=="InTransition"||allowed==null||!allowed())return current;
+            var capability=manager.GetMethod("GetTetheringCapabilityFromConnectionProfile");
+            if(Convert.ToString(capability.Invoke(null,new object[]{profile}))!="Enabled")return "Hotspot unavailable";
+            var begin=manager.GetMethod("StartTetheringAsync",Type.EmptyTypes);
+            if(begin==null||!allowed())return "Off";
+            var result=NowPlaying.Await(begin.Invoke(tether,null),begin.ReturnType);
+            return Convert.ToString(state.GetValue(tether,null));
+        }
+        public static bool StartHotspot(Func<bool> allowed){return HotspotState(true,allowed)=="On";}
 
         Thread thread;
         volatile bool running;
@@ -640,7 +735,7 @@ namespace StroDeck
                     {
                         LastStatus = "Off";
                     }
-                    else if (string.IsNullOrEmpty(DeviceIp))
+                    else if (!AutoConnect && string.IsNullOrEmpty(DeviceIp))
                     {
                         LastStatus = "Set display IP";
                     }
@@ -650,19 +745,26 @@ namespace StroDeck
                     }
                     else
                     {
-                        Cycle();
+                        if(!AutoConnect||Resolve())Cycle();
                     }
                 }
                 catch (Exception ex)
                 {
                     LastStatus = "Error: " + ex.Message;
                 }
-                wake.WaitOne(120000, false);
+                wake.WaitOne(Enabled&&AutoConnect&&LastStatus!="Casting"?20000:120000, false);
             }
         }
 
         void Cycle()
         {
+            Uri url;string[] hotspot=Hotspot();
+            string target=Url;
+            if(hotspot!=null&&ValidIp(DeviceIp)&&Uri.TryCreate(Url,UriKind.Absolute,out url)){
+                byte[] a=IPAddress.Parse(DeviceIp).GetAddressBytes(),b=IPAddress.Parse(hotspot[0]).GetAddressBytes();
+                if(a[0]==b[0]&&a[1]==b[1]&&a[2]==b[2])target=new UriBuilder(url){Host=hotspot[0]}.Uri.AbsoluteUri;
+            }
+            if(target!=lastTarget){forceCast=true;lastTarget=target;}
             bool force = forceCast;
             forceCast = false;
             if (force)
@@ -684,8 +786,9 @@ namespace StroDeck
 
         void Cast()
         {
+            if(!Enabled||!running)return;
             LastStatus = "Casting...";
-            string outp = RunCatt("cast_site \"" + Url + "\"", 45000);
+            string outp = RunCatt("cast_site \"" + lastTarget + "\"", 45000);
             if (outp != null)
             {
                 lastCast = DateTime.UtcNow;
@@ -695,6 +798,7 @@ namespace StroDeck
 
         string RunCatt(string args, int timeoutMs)
         {
+            if(!ValidIp(DeviceIp)||!Enabled||!running){LastStatus="Invalid or disabled display";return null;}
             try
             {
                 ProcessStartInfo psi = new ProcessStartInfo(CattPath);
@@ -706,9 +810,14 @@ namespace StroDeck
                 psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
                 using (Process p = Process.Start(psi))
                 {
-                    string stdout = p.StandardOutput.ReadToEnd();
-                    string stderr = p.StandardError.ReadToEnd();
-                    if (!p.WaitForExit(timeoutMs))
+                    var output=p.StandardOutput.ReadToEndAsync();var errors=p.StandardError.ReadToEndAsync();
+                    Stopwatch clock=Stopwatch.StartNew();
+                    while(!p.WaitForExit(200)){
+                        if(!running||!Enabled||clock.ElapsedMilliseconds>=timeoutMs){try{p.Kill();}catch{}LastStatus="Cancelled or timeout";return null;}
+                    }
+                    if(!output.Wait(1000)||!errors.Wait(1000))return null;
+                    string stdout=output.Result,stderr=errors.Result;
+                    if (!p.HasExited)
                     {
                         try { p.Kill(); } catch { }
                         LastStatus = "Timeout";

@@ -25,6 +25,7 @@ Name: "startup"; Description: "Start Stro-Deck when I sign in to Windows (in the
 
 [Files]
 Source: "{#SourceDir}\video_relay.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#SourceDir}\cast_discovery.py"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\hls.light.min.js"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\hls.LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#SourceDir}\setup-video.ps1"; DestDir: "{app}"; Flags: ignoreversion
