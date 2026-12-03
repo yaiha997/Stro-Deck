@@ -40,6 +40,31 @@ namespace StroDeck
         }
     }
 
+    internal static class DarkChrome
+    {
+        [System.Runtime.InteropServices.DllImport("uxtheme.dll", CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+        static extern int SetWindowTheme(IntPtr hwnd,string app,string id);
+        public static void Apply(Control control)
+        {
+            try { SetWindowTheme(control.Handle,"DarkMode_Explorer",null); } catch { }
+        }
+    }
+    internal class DarkScrollPanel : Panel
+    {
+        public DarkScrollPanel(){BackColor=Theme.PanelBg;ForeColor=Theme.Fg;DoubleBuffered=true;}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);DarkChrome.Apply(this);}
+    }
+    internal class DarkScrollFlow : FlowLayoutPanel
+    {
+        public DarkScrollFlow(){BackColor=Theme.PanelBg;ForeColor=Theme.Fg;DoubleBuffered=true;}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);DarkChrome.Apply(this);}
+    }
+    internal class DarkInput : TextBox
+    {
+        public DarkInput(){BackColor=Theme.CardBg;ForeColor=Theme.Fg;BorderStyle=BorderStyle.FixedSingle;AutoSize=false;}
+        protected override void OnHandleCreated(EventArgs e){base.OnHandleCreated(e);DarkChrome.Apply(this);}
+    }
+
     internal class CardPanel : Panel
     {
         public Color FillColor = Theme.PanelBg;
@@ -68,6 +93,7 @@ namespace StroDeck
         {
             base.OnPaint(e);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            if(Width<2||Height<2)return;
             Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
             using (GraphicsPath path = Theme.Round(r, Radius))
             {

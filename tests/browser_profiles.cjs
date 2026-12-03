@@ -34,7 +34,7 @@ const server=http.createServer((req,res)=>{
     assert.equal(await a.locator('.page').count(),4);
     assert.equal(await a.locator('.page').first().locator('.tile').count(),6);
     assert.equal(await a.locator('body').evaluate(e=>e.classList.contains('profile-ocean')),true);
-    await a.locator('#profileButton').tap();await a.locator('#profileCols').tap();
+    await a.locator('#profileButton').tap();await a.locator('#profileCols').tap();await a.locator('[data-pref="cols"][data-value="4"]').tap();
     assert.equal(await a.locator('.page').first().locator('.tile').count(),8);
     await a.locator('#profileClose').tap();await a.reload();await a.locator('.tile').first().waitFor();
     assert.equal(await a.locator('.page').first().locator('.tile').count(),8);

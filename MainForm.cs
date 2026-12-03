@@ -133,6 +133,7 @@ namespace StroDeck
             Icon = appIcon;
 
             BuildRoot();
+            ApplyDarkContainers(this);
             RebuildGrid();
 
             caster = new Caster();
@@ -211,7 +212,7 @@ namespace StroDeck
             root.Controls.Add(side, 0, 0);
             root.SetRowSpan(side, 2);
 
-            FlowLayoutPanel nav = new FlowLayoutPanel();
+            FlowLayoutPanel nav = new DarkScrollFlow();
             nav.Dock = DockStyle.Fill;
             nav.AutoScroll = true;
             nav.FlowDirection = FlowDirection.TopDown;
@@ -298,7 +299,7 @@ namespace StroDeck
             content.Controls.Add(BuildEditor(), 1, 0);
             content.Resize += delegate {content.ColumnStyles[1].Width=Math.Max(300,Math.Min(460,content.ClientSize.Width*0.29f));};
             workspace.Controls.Add(content);
-            settings = new Panel(); settings.Dock = DockStyle.Fill; settings.AutoScroll = true;
+            settings = new DarkScrollPanel(); settings.Dock = DockStyle.Fill; settings.AutoScroll = true;
             Control header = BuildHeader();
             header.Dock = DockStyle.Top; header.Height = 644;
             settings.Resize += delegate { header.Width = Math.Max(0,settings.ClientSize.Width-SystemInformation.VerticalScrollBarWidth); header.Height = Math.Max(644,settings.ClientSize.Height); };
@@ -353,7 +354,7 @@ namespace StroDeck
             host = new Panel(); host.Padding = new Padding(12,0,12,12);
             CardPanel card = new CardPanel(); card.Dock=DockStyle.Fill; card.Padding=new Padding(22);
             host.Controls.Add(card);
-            FlowLayoutPanel flow = new FlowLayoutPanel(); flow.Dock=DockStyle.Fill;
+            FlowLayoutPanel flow = new DarkScrollFlow(); flow.Dock=DockStyle.Fill;
             flow.FlowDirection=FlowDirection.TopDown; flow.WrapContents=false; flow.AutoScroll=true;
             card.Controls.Add(flow);
             Label h=FieldLabel(title); h.AutoSize=false; h.Width=650; h.Height=40; h.Font=new Font("Segoe UI",18f,FontStyle.Bold); h.ForeColor=Fg; flow.Controls.Add(h);
@@ -361,6 +362,20 @@ namespace StroDeck
             flow.Resize+=delegate {ResizeFeatureRows(flow);};
             flow.ControlAdded+=delegate {ResizeFeatureRows(flow);};
             return flow;
+        }
+        static void ApplyDarkContainers(Control parent)
+        {
+            foreach(Control child in parent.Controls)
+            {
+                if(child is Panel || child is TableLayoutPanel || child is FlowLayoutPanel)
+                {
+                    if(!(child is CardPanel) && !(child is DarkStepper) &&
+                        (child.BackColor==SystemColors.Control || child.BackColor==SystemColors.Window || child.BackColor==Color.Transparent))
+                        child.BackColor=parent.BackColor;
+                    child.ForeColor=Fg;
+                }
+                ApplyDarkContainers(child);
+            }
         }
         static void ResizeFeatureRows(FlowLayoutPanel flow)
         {
@@ -447,8 +462,9 @@ namespace StroDeck
         Panel BuildDevices()
         {
             Panel host; FlowLayoutPanel f=FeaturePage(out host,"Display profiles","Create a named display link with its own layout, background visibility, clock and appearance. Each browser remembers its settings independently.");
-            Label nameLabel=FieldLabel("Profile name");nameLabel.Width=300;nameLabel.Height=24;f.Controls.Add(nameLabel);
-            TextBox name=MakeText(); name.Width=340; name.Text="My display"; f.Controls.Add(name);
+            CardPanel profileCard; TableLayoutPanel form=SettingsCard(out profileCard,"Display preferences","Choose each setting directly",7);
+            profileCard.Width=650;profileCard.Height=390;profileCard.Dock=DockStyle.None;f.Controls.Add(profileCard);
+            TextBox name=MakeText(); name.Text="My display"; SettingsRow(form,2,"Profile name",name);
             string[][] choices={
                 new string[]{"Deck","Performance monitor","Video only","Low power"},
                 new string[]{"Default columns","2 columns","3 columns","4 columns","5 columns","6 columns"},
@@ -460,11 +476,10 @@ namespace StroDeck
             string[] labels={"Display mode","Columns","Rows","Clock","Background","Color theme"};
             DarkCombo[] controls=new DarkCombo[choices.Length];
             for(int i=0;i<choices.Length;i++){
-                Label label=FieldLabel(labels[i]);label.Width=300;label.Height=22;f.Controls.Add(label);
-                DarkCombo box=new DarkCombo();box.Width=340;box.Items.AddRange(choices[i]);box.SelectedIndex=0;
-                controls[i]=box;f.Controls.Add(box);
+                DarkCombo box=new DarkCombo();box.Items.AddRange(choices[i]);box.SelectedIndex=0;
+                controls[i]=box;SettingsRow(form,i+3,labels[i],box);
             }
-            f.Controls.Add(MakeButton("Copy profile link",210,delegate {
+            Button copyProfile=MakeButton("Copy profile link",210,delegate {
                 string n=name.Text.Trim();if(n.Length==0||n.Length>48){MessageBox.Show(this,"Enter a name of 1 to 48 characters.");return;}
                 string[] views={"deck","monitor","video","low"};
                 string[] clocks={"default","bold","thin","minimal","hidden"};
@@ -474,7 +489,8 @@ namespace StroDeck
                     "&cols="+(controls[1].SelectedIndex==0?0:controls[1].SelectedIndex+1)+"&rows="+(controls[2].SelectedIndex==0?0:controls[2].SelectedIndex+1)+
                     "&clock="+clocks[controls[3].SelectedIndex]+"&background="+backgrounds[controls[4].SelectedIndex]+"&theme="+themes[controls[5].SelectedIndex];
                 Clipboard.SetText(url);MessageBox.Show(this,"Profile link copied. Open it on the target display.","Device Profiles");
-            }));
+            });
+            copyProfile.BackColor=Theme.Accent;copyProfile.ForeColor=Bg;((UiButton)copyProfile).HoverColor=Theme.AccentSoft;copyProfile.Height=44;f.Controls.Add(copyProfile);
             Label info=FieldLabel("Shortcut actions and the PC video source remain shared. Display presets are stored in each browser. Use the Profile menu to change or reset them.");info.Width=600;info.Height=65;f.Controls.Add(info);
             return host;
         }
@@ -536,7 +552,7 @@ namespace StroDeck
             Panel host = new Panel(); host.Padding = new Padding(12, 0, 12, 12);
             CardPanel card = new CardPanel(); card.Dock = DockStyle.Fill; card.Padding = new Padding(24);
             host.Controls.Add(card);
-            Panel scroll = new Panel(); scroll.Dock=DockStyle.Fill;scroll.AutoScroll=true;card.Controls.Add(scroll);
+            Panel scroll = new DarkScrollPanel(); scroll.Dock=DockStyle.Fill;scroll.AutoScroll=true;card.Controls.Add(scroll);
             TableLayoutPanel t = new TableLayoutPanel(); t.Dock = DockStyle.Top; t.Height = 430;
             t.ColumnCount = 1; t.RowCount = 10; t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foreach (int h in new int[] { 36, 52, 24, 38, 28, 44, 28, 44, 48, 50 }) t.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
@@ -981,7 +997,7 @@ namespace StroDeck
             card.Margin = new Padding(0);
             host.Controls.Add(card);
 
-            tabBar = new FlowLayoutPanel();
+            tabBar = new DarkScrollFlow();
             tabBar.Dock = DockStyle.Top;
             tabBar.Height = 42;
             tabBar.WrapContents = false;
@@ -1055,7 +1071,7 @@ namespace StroDeck
             card.Dock = DockStyle.Fill; card.Padding = new Padding(16); card.Radius = 18;
             host.Controls.Add(card);
             TableLayoutPanel t = new TableLayoutPanel();
-            Panel editorScroll=new Panel();editorScroll.Dock=DockStyle.Fill;editorScroll.AutoScroll=true;card.Controls.Add(editorScroll);
+            Panel editorScroll=new DarkScrollPanel();editorScroll.Dock=DockStyle.Fill;editorScroll.AutoScroll=true;card.Controls.Add(editorScroll);
             t.Dock = DockStyle.Top; t.ColumnCount = 1; t.RowCount = 14; t.Margin = new Padding(0);
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             int[] heights = { 30, 25, 22, 36, 22, 36, 22, 36, 22, 36, 22, 36, 50, 90 };
@@ -1124,7 +1140,7 @@ namespace StroDeck
 
         static TextBox MakeText()
         {
-            TextBox t = new TextBox();
+            TextBox t = new DarkInput();
             t.Dock = DockStyle.Fill;
             t.BorderStyle = BorderStyle.FixedSingle;
             t.AutoSize = false;
@@ -2022,12 +2038,14 @@ namespace StroDeck
             if (lblUrl.Text != displayUrl) lblUrl.Text = displayUrl;
 
             bool localOnly = ips.Count == 1 && ips[0] == "127.0.0.1";
-            string sub = "Pair code: " + server.PairingCode + "  ·  ";
+            string sub = "Pair code: " + server.PairingCode;
+            if (lblSub.Text != sub) lblSub.Text = sub;
+            /*
             sub += localOnly
                 ? "No LAN interface detected. The actual local URL can be copied, but is hidden here."
                 : "Actual URL is copied on request and used internally for casting; it is hidden here.";
             sub += "  ·  closing this window keeps it running in the tray";
-            if (lblSub.Text != sub) lblSub.Text = sub;
+            */
 
             string status = localOnly ? "\u25CF Local only" : "\u25CF Online";
             if (lblStatus.Text != status) lblStatus.Text = status;

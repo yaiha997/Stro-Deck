@@ -98,3 +98,5 @@ Use Inno Setup 6 with `build-installer.ps1` for an optional installer. For Googl
 ## Roadmap
 
 Ideas under consideration: per-device profiles, QR pairing, secure session management, adaptive streaming quality, an import/export wizard, and an optional plugin API. These are planned ideas, not shipped features.
+
+The Windows workspace uses adaptive cards and scrollable settings. Browser profile preferences expose direct choices instead of cycling values.
