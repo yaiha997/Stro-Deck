@@ -319,11 +319,14 @@ namespace StroDeck
             base.OnClick(e);
             if (popup != null) { popup.Close(); popup.Dispose(); }
             popup = new UiPopup();
+            int menuWidth=Math.Max(Width,225);
+            foreach(object choice in items) menuWidth=Math.Max(menuWidth,TextRenderer.MeasureText("\u2713  "+Convert.ToString(choice),popup.Font).Width+36);
+            menuWidth=Math.Min(menuWidth,Math.Max(225,Screen.FromControl(this).WorkingArea.Width-32));
             for (int i = 0; i < items.Count; i++)
             {
                 int idx = i;
                 ToolStripMenuItem item = new ToolStripMenuItem((i==selected ? "\u2713  " : "    ") + Convert.ToString(items[i]));
-                item.AutoSize = false; item.Size = new Size(Math.Max(Width, TextRenderer.MeasureText(item.Text, popup.Font).Width + 36), 36);
+                item.AutoSize = false; item.Size = new Size(menuWidth, 36);
                 item.Click += delegate { SelectedIndex = idx; };
                 popup.Items.Add(item);
                 item.ForeColor = i==selected ? Theme.Accent : Theme.Fg;

@@ -802,7 +802,7 @@ namespace StroDeck
             CardPanel connection, layout, appearance, casting;
             TableLayoutPanel connectionRows=SettingsCard(out connection,"Connection","Local network access",5);
             TableLayoutPanel layoutRows=SettingsCard(out layout,"Deck layout","Default grid on connected displays",3);
-            TableLayoutPanel appearanceRows=SettingsCard(out appearance,"Appearance","Background and clock",6);
+            TableLayoutPanel appearanceRows=SettingsCard(out appearance,"Appearance","Background and clock",5);
             TableLayoutPanel castingRows=SettingsCard(out casting,"Cast to display","Connect a compatible smart display",3);
             sections.Controls.Add(connection,0,0); sections.Controls.Add(layout,1,0);
             sections.Controls.Add(appearance,0,1); sections.Controls.Add(casting,1,1);
@@ -839,10 +839,11 @@ namespace StroDeck
             card=new CardPanel();card.Dock=DockStyle.Fill;card.Margin=new Padding(5);
             card.Padding=new Padding(16);card.Radius=16;
             TableLayoutPanel rows=new TableLayoutPanel();
-            rows.Dock=DockStyle.Fill;rows.ColumnCount=2;rows.RowCount=count+2;rows.Margin=new Padding(0);
+            rows.Dock=DockStyle.Fill;rows.ColumnCount=2;rows.RowCount=count+3;rows.Margin=new Padding(0);
             rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,38));rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,62));
             rows.RowStyles.Add(new RowStyle(SizeType.Absolute,30));rows.RowStyles.Add(new RowStyle(SizeType.Absolute,29));
             for(int i=0;i<count;i++)rows.RowStyles.Add(new RowStyle(SizeType.Absolute,40));
+            rows.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Label heading=FieldLabel(title);heading.ForeColor=Fg;heading.Font=new Font("Segoe UI",13f,FontStyle.Bold);
             rows.Controls.Add(heading,0,0);rows.SetColumnSpan(heading,2);
             Label description=FieldLabel(detail);description.AutoEllipsis=true;
