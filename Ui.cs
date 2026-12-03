@@ -94,7 +94,7 @@ namespace StroDeck
             FlatAppearance.BorderSize = 0;
             BackColor = Theme.CardBg;
             ForeColor = Theme.Fg;
-            Font = new Font("Segoe UI", 9f);
+            Font = new Font("Segoe UI", 10f);
             Cursor = Cursors.Hand;
             UseVisualStyleBackColor = false;
         }
@@ -300,6 +300,7 @@ namespace StroDeck
         public DarkCombo()
         {
             Height = 34; Radius = 10; TextAlign = ContentAlignment.MiddleLeft;
+            Margin = new Padding(0, 2, 8, 2);
             BackColor = Theme.CardBg; ForeColor = Theme.Fg;
             AccessibleRole = AccessibleRole.ComboBox;
             AccessibleName = "Choose an option";
@@ -317,21 +318,17 @@ namespace StroDeck
         {
             base.OnClick(e);
             if (popup != null) { popup.Close(); popup.Dispose(); }
-            popup = new ContextMenuStrip();
-            popup.ShowImageMargin = false; popup.ShowCheckMargin = false;
-            popup.BackColor = Theme.CardBg; popup.ForeColor = Theme.Fg;
-            popup.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
-            popup.Font = new Font("Segoe UI", 10f);
+            popup = new UiPopup();
             for (int i = 0; i < items.Count; i++)
             {
                 int idx = i;
                 ToolStripMenuItem item = new ToolStripMenuItem((i==selected ? "\u2713  " : "    ") + Convert.ToString(items[i]));
-                item.ForeColor = i==selected ? Theme.Accent : Theme.Fg;
-                item.AutoSize = false; item.Size = new Size(Math.Max(Width, 225), 34);
+                item.AutoSize = false; item.Size = new Size(Math.Max(Width, TextRenderer.MeasureText(item.Text, popup.Font).Width + 36), 36);
                 item.Click += delegate { SelectedIndex = idx; };
                 popup.Items.Add(item);
+                item.ForeColor = i==selected ? Theme.Accent : Theme.Fg;
             }
-            popup.Show(this, new Point(0, Height));
+            popup.Show(this, new Point(0, Height + 4));
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
@@ -376,6 +373,57 @@ namespace StroDeck
             minus.AccessibleName="Decrease"; plus.AccessibleName="Increase";
             minus.Click+=delegate {Value--;}; plus.Click+=delegate {Value++;};
             Controls.Add(number); Controls.Add(minus); Controls.Add(plus);
+        }
+    }
+
+    internal sealed class UiPopup : ContextMenuStrip
+    {
+        public UiPopup()
+        {
+            ShowImageMargin=false; ShowCheckMargin=false;
+            BackColor=Theme.CardBg; ForeColor=Theme.Fg;
+            Font=new Font("Segoe UI",10f);
+            Padding=new Padding(6);
+            Renderer=new UiPopupRenderer();
+        }
+        protected override void OnItemAdded(ToolStripItemEventArgs e)
+        {
+            base.OnItemAdded(e);
+            e.Item.ForeColor=Theme.Fg;
+            e.Item.BackColor=Theme.CardBg;
+            if(e.Item is ToolStripMenuItem) e.Item.Padding=new Padding(10,6,12,6);
+        }
+        protected override void OnSizeChanged(EventArgs e)
+        {
+            base.OnSizeChanged(e);
+            if(Width<2||Height<2)return;
+            using(GraphicsPath p=Theme.Round(new Rectangle(0,0,Width,Height),12))
+            {
+                Region old=Region;Region=new Region(p);if(old!=null)old.Dispose();
+            }
+        }
+    }
+
+    internal sealed class UiPopupRenderer : ToolStripProfessionalRenderer
+    {
+        public UiPopupRenderer():base(new DarkMenuColors()){RoundedEdges=false;}
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            Rectangle r=new Rectangle(2,1,Math.Max(1,e.Item.Width-4),Math.Max(1,e.Item.Height-2));
+            using(GraphicsPath p=Theme.Round(r,8))
+            using(SolidBrush b=new SolidBrush(e.Item.Selected&&e.Item.Enabled?Theme.Hover:Theme.CardBg))
+                e.Graphics.FillPath(b,p);
+        }
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+            using(GraphicsPath p=Theme.Round(new Rectangle(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1),12))
+            using(Pen pen=new Pen(Theme.Line))e.Graphics.DrawPath(pen,p);
+        }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor=e.Item.Enabled?(e.Item.Selected?Theme.Accent:e.Item.ForeColor):Theme.Dim;
+            base.OnRenderItemText(e);
         }
     }
 

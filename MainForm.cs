@@ -241,9 +241,7 @@ namespace StroDeck
             nav.Controls.Add(NavButton("Open display", delegate { OpenUrl(); }));
             nav.Controls.Add(NavButton("Copy link", delegate { CopyUrl(); }));
             UiButton more = NavButton("Windows & help", null);
-            ContextMenuStrip options = new ContextMenuStrip();
-            options.ForeColor = Fg; options.BackColor = CardBg;
-            options.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
+            ContextMenuStrip options = new UiPopup();
             options.Items.Add("Start with Windows", null, delegate { SetStartWithWindows(!IsStartWithWindows()); });
             options.Items.Add("Desktop shortcut", null, delegate { CreateDesktopShortcut(false); });
             options.Items.Add("Network security", null, delegate { MessageBox.Show(this, "Use a trusted private network. HTTP is not encrypted.", "Security"); });
@@ -681,7 +679,7 @@ namespace StroDeck
             Label lpos = SmallLabel("Position", new Padding(8, 7, 4, 0));
             bar2.Controls.Add(lpos);
 
-            cmbBgPos = MakeCombo(132);
+            cmbBgPos = MakeCombo(150);
             cmbBgPos.Items.AddRange(new string[]
             {
                 "center", "top", "bottom", "left", "right",
@@ -714,7 +712,7 @@ namespace StroDeck
             Label lclock = SmallLabel("Clock", new Padding(10, 7, 4, 0));
             bar2.Controls.Add(lclock);
 
-            cmbClock = MakeCombo(110);
+            cmbClock = MakeCombo(150);
             cmbClock.Items.AddRange(new string[] { "Bold", "Thin", "Minimal", "Hidden" });
             cmbClock.SelectedIndex = ClockStyleIndex(cfg.ClockStyle);
             cmbClock.SelectedIndexChanged += delegate
@@ -729,7 +727,7 @@ namespace StroDeck
             Label lfmt = SmallLabel("Format", new Padding(8, 7, 4, 0));
             bar2.Controls.Add(lfmt);
 
-            cmbClockFmt = MakeCombo(115);
+            cmbClockFmt = MakeCombo(150);
             cmbClockFmt.Items.AddRange(new string[] { "24-hour", "12-hour" });
             cmbClockFmt.SelectedIndex = (cfg.ClockFormat == "12") ? 1 : 0;
             cmbClockFmt.SelectedIndexChanged += delegate
@@ -749,8 +747,8 @@ namespace StroDeck
             txtCastIp = MakeText();
             txtCastIp.Dock = DockStyle.None;
             txtCastIp.Width = 128;
-            txtCastIp.Height = 22;
-            txtCastIp.Margin = new Padding(0, 4, 8, 0);
+            txtCastIp.Height = 34;
+            txtCastIp.Margin = new Padding(0, 2, 8, 2);
             txtCastIp.Text = cfg.CastIp;
             txtCastIp.Leave += delegate { SaveCastIp(); };
             txtCastIp.KeyDown += delegate(object s, KeyEventArgs e)
@@ -843,7 +841,7 @@ namespace StroDeck
             n.Value = value;
             n.Width = 96;
             n.Height = 34;
-            n.Margin = new Padding(0, 4, 8, 0);
+            n.Margin = new Padding(0, 2, 8, 2);
             n.BackColor = CardBg;
             n.ForeColor = Fg;
 
@@ -854,7 +852,7 @@ namespace StroDeck
         {
             DarkCombo c = new DarkCombo();
             c.Width = width;
-            c.Margin = new Padding(0, 4, 8, 0);
+            c.Margin = new Padding(0, 2, 8, 2);
             return c;
         }
 
@@ -1033,6 +1031,8 @@ namespace StroDeck
             TextBox t = new TextBox();
             t.Dock = DockStyle.Fill;
             t.BorderStyle = BorderStyle.FixedSingle;
+            t.AutoSize = false;
+            t.Height = 32;
             t.BackColor = CardBg;
             t.ForeColor = Fg;
             t.Margin = new Padding(0, 2, 0, 4);
@@ -1044,13 +1044,7 @@ namespace StroDeck
 
         void SetupTray()
         {
-            trayMenu = new ContextMenuStrip();
-            trayMenu.BackColor = Theme.CardBg;
-            trayMenu.ForeColor = Fg;
-            trayMenu.Font = new Font("Segoe UI", 9.5f);
-            trayMenu.ShowImageMargin = false;
-            trayMenu.Padding = new Padding(4);
-            trayMenu.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
+            trayMenu = new UiPopup();
 
 
             ToolStripMenuItem open = new ToolStripMenuItem("Open editor");
