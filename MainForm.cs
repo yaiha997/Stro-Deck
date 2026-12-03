@@ -394,23 +394,25 @@ namespace StroDeck
         }
         Panel BuildScreenSharing()
         {
-            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Share your PC screen","Mirror an existing Windows display on a paired device. Sharing expires after 15 minutes and must be enabled again here. Use a trusted private network only.");
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Share your PC screen","Mirror a Windows display at up to 30 FPS. Sharing stays active until stopped or the app exits. Use a trusted private network only.");
             Label choose=FieldLabel("Select display");choose.Height=24;f.Controls.Add(choose);
             DarkCombo monitors=new DarkCombo();monitors.Height=40;f.Controls.Add(monitors);
             Action refresh=delegate {monitors.SelectedIndex=-1;monitors.Items.Clear();foreach(Screen s in Screen.AllScreens)monitors.Items.Add(s.DeviceName+(s.Primary?" (Primary)":"")+"  "+s.Bounds.Width+" x "+s.Bounds.Height);if(monitors.Items.Count>0)monitors.SelectedIndex=0;};
             refresh();
             f.Controls.Add(MakeButton("Refresh displays",210,delegate{refresh();}));
+            Label qualityLabel=FieldLabel("Streaming quality");qualityLabel.Height=24;f.Controls.Add(qualityLabel);
+            DarkCombo quality=new DarkCombo();quality.Height=40;quality.Items.AddRange(new string[]{"720p / 30 FPS - low bandwidth","1080p / 30 FPS - high quality","1440p / 30 FPS - high detail"});quality.SelectedIndex=1;f.Controls.Add(quality);
             UiCheck input=new UiCheck();input.Text="Allow remote mouse and keyboard input";input.Height=34;f.Controls.Add(input);
-            Button start=MakeButton("Start sharing for 15 minutes",240,delegate{
+            Button start=MakeButton("Start sharing",240,delegate{
                 Screen[] screens=Screen.AllScreens;if(monitors.SelectedIndex<0||monitors.SelectedIndex>=screens.Length)return;
-                if(MessageBox.Show(this,"Paired devices on this LAN can view this screen"+(input.Checked?" and control your PC":"")+". Start sharing for 15 minutes?","Screen Sharing",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
-                ScreenShare.Start(screens[monitors.SelectedIndex].DeviceName,input.Checked);screenStatus.Text="Sharing active. Stop at any time.";});
+                if(MessageBox.Show(this,"Paired devices on this LAN can view this screen"+(input.Checked?" and control your PC":"")+". Start sharing until manually stopped?","Screen Sharing",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+                ScreenShare.Start(screens[monitors.SelectedIndex].DeviceName,input.Checked,new int[]{720,1080,1440}[quality.SelectedIndex]);screenStatus.Text="Sharing active. Stop at any time.";});
             start.BackColor=Theme.Accent;start.ForeColor=Bg;((UiButton)start).HoverColor=Theme.AccentSoft;f.Controls.Add(start);
             f.Controls.Add(MakeButton("Stop sharing",210,delegate{ScreenShare.Stop();screenStatus.Text="Sharing off";}));
             f.Controls.Add(MakeButton("Copy screen link",210,delegate{Clipboard.SetText(CurrentUrl()+"?view=screen");}));
             f.Controls.Add(MakeButton("Windows display settings",230,delegate{Process.Start("ms-settings:display");}));
             screenStatus=FieldLabel("Sharing off");screenStatus.Height=35;f.Controls.Add(screenStatus);
-            Label info=FieldLabel("To extend your desktop, connect a physical or supported virtual display in Windows first, then select it here. This app does not install a virtual display driver. Touch gestures are translated to basic mouse actions.");info.Height=90;f.Controls.Add(info);
+            Label info=FieldLabel("To extend your desktop, connect a physical or supported virtual display in Windows first, then select it here. This app does not install a virtual display driver. Native Windows touch is available on supported applications, with a scroll mode for older apps.");info.Height=90;f.Controls.Add(info);
             return host;
         }
         Panel BuildMonitor()
