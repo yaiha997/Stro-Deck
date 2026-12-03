@@ -1,60 +1,19 @@
 $ErrorActionPreference = 'Stop'
-
 $root = $PSScriptRoot
-$executable = Join-Path $root 'Stro-Deck.exe'
-$runtime = Join-Path $root 'System.Runtime.WindowsRuntime.dll'
-$outputDirectory = Join-Path $root 'release'
-$zipPath = Join-Path $outputDirectory 'Stro-Deck-v1.0.4.zip'
-
-foreach ($required in @(
-    $executable,
-    $runtime,
-    (Join-Path $root 'video_relay.py'),
-    (Join-Path $root 'hls.light.min.js'),
-    (Join-Path $root 'hls.LICENSE.txt'),
-    (Join-Path $root 'deck-config.txt'),
-    (Join-Path $root 'app.ico'),
-    (Join-Path $root 'icons'),
-    (Join-Path $root 'backgrounds')
-)) {
-    if (-not (Test-Path -LiteralPath $required)) {
-        throw "Required release file is missing: $required"
-    }
-}
-
-$version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($executable).FileVersion
-if ($version -ne '1.0.4.0') {
-    throw "Expected application file version 1.0.4.0, found $version. Build the application first."
-}
-
-New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
-if (Test-Path -LiteralPath $zipPath) {
-    Remove-Item -LiteralPath $zipPath -Force
-}
-
-$staging = Join-Path $outputDirectory 'Stro-Deck-v1.0.4'
-if (Test-Path -LiteralPath $staging) {
-    Remove-Item -LiteralPath $staging -Recurse -Force
-}
-New-Item -ItemType Directory -Path $staging | Out-Null
-
+$exe = Join-Path $root 'Stro-Deck.exe'
+$version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
+if ($version -ne '1.0.4.0') { throw "Expected 1.0.4.0, found $version" }
+$files = @('Stro-Deck.exe','System.Runtime.WindowsRuntime.dll','video_relay.py','hls.light.min.js','hls.LICENSE.txt','setup-video.ps1','app.ico','app-256.png','README.md','FrameViewSensor.cpp','build-frameview.ps1')
+foreach($name in $files){if(!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)){throw "Missing $name"}}
+$out=Join-Path $root 'release'
+New-Item -ItemType Directory -Path $out -Force|Out-Null
+$stage=Join-Path ([IO.Path]::GetTempPath()) ('stro-package-'+[guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $stage|Out-Null
 try {
-    Copy-Item -LiteralPath $executable -Destination $staging
-    Copy-Item -LiteralPath $runtime -Destination $staging
-    foreach ($name in @("video_relay.py", "hls.light.min.js", "hls.LICENSE.txt", "setup-video.ps1")) { Copy-Item -LiteralPath (Join-Path $root $name) -Destination $staging }
-    Copy-Item -LiteralPath (Join-Path $root 'deck-config.txt') -Destination $staging
-    Copy-Item -LiteralPath (Join-Path $root 'app.ico') -Destination $staging
-    Copy-Item -LiteralPath (Join-Path $root 'app-256.png') -Destination $staging
-    Copy-Item -LiteralPath (Join-Path $root 'README.md') -Destination $staging
-    Copy-Item -LiteralPath (Join-Path $root 'icons') -Destination $staging -Recurse
-    Copy-Item -LiteralPath (Join-Path $root 'backgrounds') -Destination $staging -Recurse
-
-    Compress-Archive -Path $staging -DestinationPath $zipPath -CompressionLevel Optimal
-}
-finally {
-    if (Test-Path -LiteralPath $staging) {
-        Remove-Item -LiteralPath $staging -Recurse -Force
-    }
-}
-
-Write-Host "Release ZIP created: $zipPath" -ForegroundColor Green
+  foreach($name in $files){Copy-Item -LiteralPath (Join-Path $root $name) -Destination $stage}
+  $zip=Join-Path $out 'Stro-Deck-v1.0.4.zip'
+  Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal -Force
+  $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+  "$hash  Stro-Deck-v1.0.4.zip" | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding Ascii
+  Write-Host "Release ZIP created: $zip"
+}finally{Remove-Item -LiteralPath $stage -Recurse -Force}

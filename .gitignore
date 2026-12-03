@@ -4,3 +4,8 @@
 release/
 __pycache__/
 *.pyc
+
+/deck-config.txt
+/FrameViewSensor.exe
+/FrameViewSensor.obj
+/Stro-Deck.exe

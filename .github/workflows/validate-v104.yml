@@ -29,6 +29,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'UI controls failed' }
           node -e "const s=require('fs').readFileSync('deck.html','utf8');const a=s.indexOf('<script>');const b=s.indexOf('</script>',a);if(a<0||b<0)throw Error('Script missing');new Function(s.slice(a+8,b));console.log('Browser JavaScript syntax passed')"
           if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax failed' }
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_updates.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Updater checks failed" }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
       - name: Browser profile and pairing checks

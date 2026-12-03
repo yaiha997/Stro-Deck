@@ -1,3 +1,4 @@
+using System.Web.Script.Serialization;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -38,6 +39,7 @@ namespace StroDeck
         public string BackgroundPos = "center";
         public string ClockStyle = "bold";
         public string ClockFormat = "24";
+        public string ClockAnimation="fade", ClockSize="medium", ClockSeconds="off", ClockDate="full";
         public string CastIp = "";
         public bool CastOn = false;
         public bool StartInTray = false;
@@ -45,6 +47,11 @@ namespace StroDeck
 
         public void Normalize()
         {
+            if(Array.IndexOf(new string[]{"bold","thin","minimal","glass","split","compact","analog","flip","hidden"},ClockStyle)<0)ClockStyle="bold";
+            if(Array.IndexOf(new string[]{"off","fade","slide","glow"},ClockAnimation)<0)ClockAnimation="fade";
+            if(Array.IndexOf(new string[]{"small","medium","large"},ClockSize)<0)ClockSize="medium";
+            if(ClockSeconds!="on")ClockSeconds="off";
+            if(Array.IndexOf(new string[]{"full","date","day","off"},ClockDate)<0)ClockDate="full";
             if (VideoHeight != 360 && VideoHeight != 480 && VideoHeight != 720) VideoHeight = 480;
             if (Cols < 1) Cols = 1;
             if (Cols > 8) Cols = 8;
@@ -127,6 +134,10 @@ namespace StroDeck
                     else if (line.StartsWith("bgpos=")) c.BackgroundPos = B64D(line.Substring(6));
                     else if (line.StartsWith("clock=")) c.ClockStyle = B64D(line.Substring(6));
                     else if (line.StartsWith("clockfmt=")) c.ClockFormat = B64D(line.Substring(9));
+                    else if(line.StartsWith("clockanim="))c.ClockAnimation=B64D(line.Substring(10));
+                    else if(line.StartsWith("clocksize="))c.ClockSize=B64D(line.Substring(10));
+                    else if(line.StartsWith("clockseconds="))c.ClockSeconds=B64D(line.Substring(13));
+                    else if(line.StartsWith("clockdate="))c.ClockDate=B64D(line.Substring(10));
                     else if (line.StartsWith("castip=")) c.CastIp = B64D(line.Substring(7));
                     else if (line.StartsWith("caston=")) c.CastOn = line.Substring(7).Trim() == "1";
                     else if (line.StartsWith("starttray=")) c.StartInTray = line.Substring(10).Trim() == "1";
@@ -179,6 +190,10 @@ namespace StroDeck
             sb.AppendLine("bgpos=" + B64E(c.BackgroundPos));
             sb.AppendLine("clock=" + B64E(c.ClockStyle));
             sb.AppendLine("clockfmt=" + B64E(c.ClockFormat));
+            sb.AppendLine("clockanim="+B64E(c.ClockAnimation));
+            sb.AppendLine("clocksize="+B64E(c.ClockSize));
+            sb.AppendLine("clockseconds="+B64E(c.ClockSeconds));
+            sb.AppendLine("clockdate="+B64E(c.ClockDate));
             sb.AppendLine("castip=" + B64E(c.CastIp));
             sb.AppendLine("caston=" + (c.CastOn ? "1" : "0"));
             sb.AppendLine("starttray=" + (c.StartInTray ? "1" : "0"));
@@ -497,7 +512,7 @@ namespace StroDeck
                     case "powershell":
                         if (t.Length == 0) return "No script set";
                         Process.Start(new ProcessStartInfo("powershell.exe",
-                            "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"" +
+                            "-NoProfile -Command \"" +
                             t.Replace("\"", "\\\"") + "\"")
                         {
                             UseShellExecute = false,
@@ -1183,19 +1198,13 @@ namespace StroDeck
             return null;
         }
 
-        static string JsonString(string body, string property)
+        static string JsonString(string body,string property)
         {
-            if (body == null) return null;
-            string key = "\"" + property + "\"";
-            int i = body.IndexOf(key, StringComparison.Ordinal);
-            if (i < 0) return null;
-            int c = body.IndexOf(':', i + key.Length);
-            if (c < 0) return null;
-            int q1 = body.IndexOf('"', c + 1);
-            if (q1 < 0) return null;
-            int q2 = body.IndexOf('"', q1 + 1);
-            if (q2 < 0) return null;
-            return body.Substring(q1 + 1, q2 - q1 - 1);
+            try{
+                JavaScriptSerializer parser=new JavaScriptSerializer{MaxJsonLength=8192,RecursionLimit=8};
+                Dictionary<string,object> values=parser.Deserialize<Dictionary<string,object>>(body);
+                object result;return values!=null&&values.TryGetValue(property,out result)?result as string:null;
+            }catch{return null;}
         }
 
         bool IsAllowedHost(string host, IPAddress localAddress)
@@ -1371,12 +1380,18 @@ namespace StroDeck
             sb.Append("\",\"bgpos\":\"").Append(Esc(c.BackgroundPos));
             sb.Append("\",\"clock\":\"").Append(Esc(c.ClockStyle));
             sb.Append("\",\"clockfmt\":\"").Append(Esc(c.ClockFormat));
+            sb.Append("\",\"clockanim\":\"").Append(Esc(c.ClockAnimation));
+            sb.Append("\",\"clocksize\":\"").Append(Esc(c.ClockSize));
+            sb.Append("\",\"clockseconds\":\"").Append(Esc(c.ClockSeconds));
+            sb.Append("\",\"clockdate\":\"").Append(Esc(c.ClockDate));
             sb.Append("\",\"cols\":").Append(c.Cols);
             sb.Append(",\"rows\":").Append(c.Rows);
             sb.Append(",\"pages\":").Append(c.Pages);
             string streamId; string videoMode = VideoRelay.State(out streamId);
             sb.Append(",\"videoMode\":\"").Append(videoMode).Append("\",\"videoId\":\"").Append(streamId).Append("\"");
             sb.Append(",\"videoOnly\":").Append(c.VideoOnly ? "true" : "false");
+            sb.Append(",\"monitorLayout\":").Append(MonitorLayout.Json());
+            sb.Append(",\"monitorPoster\":\"").Append(Esc(MonitorLayout.Poster(c.Background))).Append("\"");
             sb.Append(",\"buttons\":[");
             for (int i = 0; i < c.Buttons.Count; i++)
             {
@@ -1402,19 +1417,7 @@ namespace StroDeck
             return -1;
         }
 
-        static string JsonId(string body)
-        {
-            if (body == null) return null;
-            int i = body.IndexOf("\"id\"", StringComparison.Ordinal);
-            if (i < 0) return null;
-            int c = body.IndexOf(':', i);
-            if (c < 0) return null;
-            int q1 = body.IndexOf('"', c + 1);
-            if (q1 < 0) return null;
-            int q2 = body.IndexOf('"', q1 + 1);
-            if (q2 < 0) return null;
-            return body.Substring(q1 + 1, q2 - q1 - 1);
-        }
+        static string JsonId(string body){return JsonString(body,"id");}
 
         bool IsAuthorizedAction(Dictionary<string, string> headers, string host, IPAddress localAddress)
         {
@@ -1438,8 +1441,10 @@ namespace StroDeck
                     MemoryStream ms = new MemoryStream();
                     byte[] buf = new byte[4096];
                     int headerEnd = -1;
+                    Stopwatch requestClock=Stopwatch.StartNew();
                     while (headerEnd < 0)
                     {
+                        if(requestClock.ElapsedMilliseconds>10000)return;
                         int n = ns.Read(buf, 0, buf.Length);
                         if (n <= 0) return;
                         ms.Write(buf, 0, n);
@@ -1484,6 +1489,7 @@ namespace StroDeck
                     int bodyStart = headerEnd + 4;
                     while ((int)ms.Length - bodyStart < contentLength)
                     {
+                        if(requestClock.ElapsedMilliseconds>10000)return;
                         int n = ns.Read(buf, 0, buf.Length);
                         if (n <= 0) break;
                         ms.Write(buf, 0, n);
@@ -1634,6 +1640,8 @@ namespace StroDeck
                                 DeckButton button = Config.Buttons[idx];
                                 if (actionRunner != null)
                                     msg = actionRunner(button);
+                                else if(String.Equals(button.Action,"cmd",StringComparison.OrdinalIgnoreCase)||String.Equals(button.Action,"powershell",StringComparison.OrdinalIgnoreCase))
+                                    msg="Error: shell actions are local-only in this release";
                                 else if (button.Action == "media" &&
                                     (button.Target == "play" || button.Target == "next" || button.Target == "prev"))
                                     msg = Now.Control(button.Target == "play" ? "toggle" : button.Target)
@@ -1713,7 +1721,7 @@ namespace StroDeck
                         else
                         {
                             string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "backgrounds", name);
-                            if (File.Exists(file))
+                            if (SafeMediaFile(file))
                                 SendFile(ns, file, MimeFor(name), headers.ContainsKey("Range") ? headers["Range"] : null);
                             else Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
@@ -1728,7 +1736,7 @@ namespace StroDeck
                         else
                         {
                             string file = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "icons", name);
-                            if (File.Exists(file)) Send(ns, 200, MimeFor(name), File.ReadAllBytes(file));
+                            if (SafeMediaFile(file)&&new FileInfo(file).Length<=8*1024*1024) Send(ns, 200, MimeFor(name), File.ReadAllBytes(file));
                             else Send(ns, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("not found"));
                         }
                     }
@@ -1743,6 +1751,8 @@ namespace StroDeck
                 LastError = "Request failed: " + ex.GetType().Name;
             }
         }
+
+        static bool SafeMediaFile(string file){try{return File.Exists(file)&&(File.GetAttributes(file)&FileAttributes.ReparsePoint)==0&&(File.GetAttributes(Path.GetDirectoryName(file))&FileAttributes.ReparsePoint)==0;}catch{return false;}}
 
         static bool IsSafeMediaName(string name)
         {

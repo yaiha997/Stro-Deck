@@ -58,6 +58,11 @@ namespace StroDeck
         readonly EventWaitHandle showEvent;
         Icon appIcon;
         bool startHidden;
+        RegisteredWaitHandle showRegistration;
+        [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr window,int command);
+        [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
+        [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")] static extern bool FlashWindow(IntPtr window,bool invert);
         bool exiting;
         bool tipShown;
         List<string> ipCache;
@@ -111,7 +116,7 @@ namespace StroDeck
             {
                 if (string.Equals(a, "--tray", StringComparison.OrdinalIgnoreCase)) trayArg = true;
             }
-            startHidden = trayArg || cfg.StartInTray;
+            startHidden = trayArg && cfg.StartInTray;
 
             Text = "Stro-Deck";
             BackColor = Bg;
@@ -122,7 +127,9 @@ namespace StroDeck
             AutoScaleMode = AutoScaleMode.Dpi;
             ClientSize = new Size(1280, 800);
             MinimumSize = new Size(1040, 720);
-            FormBorderStyle = FormBorderStyle.None;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            ShowInTaskbar = true;
+            MinimizeBox = true;
             MaximizeBox = true;
             Padding = new Padding(6);
             DoubleBuffered = true;
@@ -153,7 +160,7 @@ namespace StroDeck
 
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 2000;
-            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); if(padStatus!=null)padStatus.Text=PrecisionPad.Enabled?(PrecisionPad.Busy?"Connected / control active":"Enabled / waiting for a device"):"Trackpad off"; if(screenStatus!=null)screenStatus.Text=ScreenShare.Active?(ScreenShare.ControlEnabled?"Sharing active / remote control on":"Sharing active / view only"):"Sharing off"; };
+            uiTimer.Tick += delegate { if(!Visible||WindowState==FormWindowState.Minimized)return; UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); if(padStatus!=null)padStatus.Text=PrecisionPad.Enabled?(PrecisionPad.Busy?"Connected / control active":"Enabled / waiting for a device"):"Trackpad off"; if(screenStatus!=null)screenStatus.Text=ScreenShare.Active?(ScreenShare.ControlEnabled?"Sharing active / remote control on":"Sharing active / view only"):"Sharing off"; };
             uiTimer.Start();
             StartUpdateSchedule();
 
@@ -271,23 +278,6 @@ namespace StroDeck
             heading.Padding = new Padding(18, 0, 0, 0);
             title.Controls.Add(heading);
             title.BackColor = Bg;
-            FlowLayoutPanel captionButtons = new FlowLayoutPanel();
-            captionButtons.Dock = DockStyle.Right; captionButtons.Width = 146;
-            captionButtons.FlowDirection = FlowDirection.LeftToRight;
-            captionButtons.WrapContents = false; captionButtons.Padding = new Padding(2, 7, 0, 0);
-            captionButtons.Controls.Add(WindowControl("Minimize", "–", delegate { WindowState = FormWindowState.Minimized; }, false));
-            UiButton maximize = WindowControl("Maximize / restore", "□", delegate { ToggleMaximize(); }, false);
-            captionButtons.Controls.Add(maximize);
-            Resize += delegate { maximize.Text = WindowState == FormWindowState.Maximized ? "❐" : "□"; };
-            captionButtons.Controls.Add(WindowControl("Close to tray", "×", delegate { HideToTray(); }, true));
-            title.Controls.Add(captionButtons); captionButtons.BringToFront();
-            MouseEventHandler grab = delegate(object sender, MouseEventArgs e) {
-                if (e.Button != MouseButtons.Left) return;
-                ReleaseCapture(); SendMessage(Handle, 0xA1, (IntPtr)2, IntPtr.Zero);
-            };
-            title.MouseDown += grab; heading.MouseDown += grab;
-            title.DoubleClick += delegate { ToggleMaximize(); };
-            heading.DoubleClick += delegate { ToggleMaximize(); };
             root.Controls.Add(title, 1, 0);
 
             Panel body = new Panel();
@@ -305,8 +295,8 @@ namespace StroDeck
             workspace.Controls.Add(content);
             settings = new DarkScrollPanel(); settings.Dock = DockStyle.Fill; settings.AutoScroll = true;
             Control header = BuildHeader();
-            header.Dock = DockStyle.Top; header.Height = 644;
-            settings.Resize += delegate { header.Width = Math.Max(0,settings.ClientSize.Width-SystemInformation.VerticalScrollBarWidth); header.Height = Math.Max(644,settings.ClientSize.Height); };
+            header.Dock = DockStyle.Top; header.Height = 900;
+            settings.Resize += delegate { header.Width = Math.Max(0,settings.ClientSize.Width-SystemInformation.VerticalScrollBarWidth); header.Height = Math.Max(900,settings.ClientSize.Height); };
             settings.Controls.Add(header);
             videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
             screenPanel=BuildScreenSharing();padPanel=BuildTrackpad();
@@ -436,27 +426,62 @@ namespace StroDeck
         }
         Panel BuildMonitor()
         {
-            Panel host; FlowLayoutPanel f=FeaturePage(out host,"System overview","Live readings sampled once on your PC. Unsupported sensors display N/A.");
-            TableLayoutPanel cards=new TableLayoutPanel();cards.ColumnCount=2;cards.RowCount=5;cards.Width=640;cards.Height=500;
+            Panel host;FlowLayoutPanel f=FeaturePage(out host,"PC Monitor","Customize the glass tiles on every connected display. Changes take effect after saving.");
+            MonitorLayout draft=MonitorLayout.Get();
+            Label note=FieldLabel("CPU package telemetry uses NVIDIA FrameView when available, with existing sensor providers as fallback. Missing readings are never estimated.");note.Height=45;f.Controls.Add(note);
+            CardPanel card;TableLayoutPanel settings=SettingsCard(out card,"Display layout","Choose the grid and resource usage",5);
+            card.Dock=DockStyle.None;card.Height=310;card.Width=650;f.Controls.Add(card);
+            DarkCombo cols=new DarkCombo();cols.Items.AddRange(new string[]{"2 columns","3 columns","4 columns","5 columns","6 columns"});cols.SelectedIndex=draft.columns-2;SettingsRow(settings,2,"Columns",cols);
+            DarkCombo size=new DarkCombo();size.Items.AddRange(new string[]{"Compact","Balanced","Large"});size.SelectedIndex=draft.size=="compact"?0:draft.size=="large"?2:1;SettingsRow(settings,3,"Tile size",size);
+            DarkCombo refresh=new DarkCombo();refresh.Items.AddRange(new string[]{"0.5 sec","1 sec","2 sec"});refresh.SelectedIndex=draft.interval==500?0:draft.interval==2000?2:1;SettingsRow(settings,4,"Refresh",refresh);
+            DarkCombo background=new DarkCombo();background.Items.AddRange(new string[]{"Static gradient","Still background / video poster"});background.SelectedIndex=draft.background=="image"?1:0;SettingsRow(settings,5,"Background",background);
+            DarkStepper glass=MakeNumber(draft.opacity,30,85);SettingsRow(settings,6,"Tile opacity %",glass);
+            Label title=FieldLabel("Metrics and order");title.Font=new Font("Segoe UI",13f,FontStyle.Bold);title.Height=32;f.Controls.Add(title);
+            Label hint=FieldLabel("Select a metric, then show/hide it or move it. Checked entries appear on the display.");hint.Height=42;f.Controls.Add(hint);
+            DarkCombo metric=new DarkCombo();metric.Height=40;f.Controls.Add(metric);
+            List<string> order=new List<string>(draft.metrics);
+            foreach(string k in MonitorLayout.Keys)if(!order.Contains(k))order.Add(k);
+            HashSet<string> visible=new HashSet<string>(draft.metrics);
+            Action<int> refreshList=delegate(int index){
+                metric.SelectedIndex=-1;metric.Items.Clear();
+                foreach(string k in order)metric.Items.Add((visible.Contains(k)?"[On]  ":"[Off]  ")+MonitorLayout.Names[Array.IndexOf(MonitorLayout.Keys,k)]);
+                metric.SelectedIndex=Math.Max(0,Math.Min(order.Count-1,index));
+            };
+            refreshList(0);
+            f.Controls.Add(MakeButton("Show / hide selected metric",260,delegate{int i=metric.SelectedIndex;if(i<0)return;string k=order[i];if(visible.Contains(k)){if(visible.Count>1)visible.Remove(k);}else visible.Add(k);refreshList(i);}));
+            TableLayoutPanel move=new TableLayoutPanel();move.ColumnCount=2;move.RowCount=1;move.Height=42;move.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));move.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            Button up=MakeButton("Move up",120,delegate{int i=metric.SelectedIndex;if(i>0){string k=order[i];order.RemoveAt(i);order.Insert(i-1,k);refreshList(i-1);}});
+            Button down=MakeButton("Move down",120,delegate{int i=metric.SelectedIndex;if(i>=0&&i<order.Count-1){string k=order[i];order.RemoveAt(i);order.Insert(i+1,k);refreshList(i+1);}});
+            up.Dock=down.Dock=DockStyle.Fill;move.Controls.Add(up,0,0);move.Controls.Add(down,1,0);f.Controls.Add(move);
+            Label status=FieldLabel("Layout ready");status.Height=30;
+            Button save=MakeButton("Save monitor layout",220,delegate{
+                try{MonitorLayout.Save(new MonitorLayout{metrics=order.FindAll(delegate(string k){return visible.Contains(k);}).ToArray(),columns=cols.SelectedIndex+2,size=new string[]{"compact","balanced","large"}[size.SelectedIndex],interval=new int[]{500,1000,2000}[refresh.SelectedIndex],background=background.SelectedIndex==1?"image":"gradient",opacity=glass.Value});status.Text="Saved. Connected displays update automatically.";}
+                catch(Exception ex){status.Text="Save failed: "+ex.Message;}
+            });
+            save.BackColor=Accent;save.ForeColor=Bg;f.Controls.Add(save);f.Controls.Add(status);
+            f.Controls.Add(MakeButton("Reset to recommended layout",240,delegate{MonitorLayout d=MonitorLayout.Default();order=new List<string>(d.metrics);foreach(string k in MonitorLayout.Keys)if(!order.Contains(k))order.Add(k);visible=new HashSet<string>(d.metrics);cols.SelectedIndex=2;size.SelectedIndex=1;refresh.SelectedIndex=1;background.SelectedIndex=d.background=="image"?1:0;glass.Value=d.opacity;refreshList(0);status.Text="Defaults selected. Save to apply.";}));
+            f.Controls.Add(MakeButton("Open monitor on display",210,delegate{Process.Start(CurrentUrl()+"?view=monitor");}));
+            f.Controls.Add(MakeButton("CPU sensor provider / setup",230,delegate{
+                string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Stro-Deck","sensor-provider-v0.9.6","LibreHardwareMonitor.exe");
+                MessageBox.Show(this,"Use LibreHardwareMonitor with the official compatible sensor driver. Approve the driver's normal installer only if you trust it. In the sensor app, enable the remote web server bound to localhost (127.0.0.1), port 8085. Do not expose it to your network. Stro-Deck will read CPU temperature automatically.","CPU sensor setup");
+                if(File.Exists(path))Process.Start("explorer.exe","/select,\""+path+"\"");
+                else Process.Start("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases");
+            }));
+            Label live=FieldLabel("Live sensor preview");live.Height=30;f.Controls.Add(live);
+            monitorMetrics=new Label[MonitorLayout.Keys.Length];
+            TableLayoutPanel cards=new TableLayoutPanel();cards.ColumnCount=2;cards.RowCount=8;cards.Width=640;cards.Height=640;
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            for(int i=0;i<5;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,20f));
-            string[] names={"CPU","GPU 3D","Memory","System drive","Download","Upload","CPU temperature","GPU temperature","GPU memory","GPU power"};
-            monitorMetrics=new Label[names.Length];
-            for(int i=0;i<names.Length;i++){
-                CardPanel card=new CardPanel();card.FillColor=CardBg;card.BackColor=CardBg;card.Dock=DockStyle.Fill;card.Padding=new Padding(14);card.Margin=new Padding(4);
-                Label name=FieldLabel(names[i]);name.Dock=DockStyle.Top;name.Height=26;
-                Label value=FieldLabel("N/A");value.Dock=DockStyle.Fill;value.Font=new Font("Segoe UI",22f,FontStyle.Bold);value.ForeColor=Accent;
-                card.Controls.Add(value);card.Controls.Add(name);cards.Controls.Add(card,i%2,i/2);monitorMetrics[i]=value;
-            }
-            f.Controls.Add(cards);f.Resize+=delegate{cards.Width=Math.Max(180,f.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-8); cards.Height=Math.Max(500,f.ClientSize.Height-170);};
-            f.Controls.Add(MakeButton("Open monitor on display",210,delegate { Process.Start(CurrentUrl()+"?view=monitor"); }));
+            for(int i=0;i<8;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,12.5f));
+            string[] names=MonitorLayout.Names;
+            for(int i=0;i<names.Length;i++){CardPanel tile=new CardPanel();tile.FillColor=CardBg;tile.Dock=DockStyle.Fill;tile.Padding=new Padding(10);tile.Margin=new Padding(4);Label name=FieldLabel(names[i]);name.Dock=DockStyle.Top;name.Height=23;Label value=FieldLabel("Unavailable");value.Dock=DockStyle.Fill;value.Font=new Font("Segoe UI",16f,FontStyle.Bold);value.ForeColor=Accent;tile.Controls.Add(value);tile.Controls.Add(name);cards.Controls.Add(tile,i%2,i/2);monitorMetrics[i]=value;}
+            f.Controls.Add(cards);
             return host;
         }
         void RefreshMonitorCards()
         {
-            MonitorSample s=PcMonitor.Snapshot(); double?[] values={s.cpu,s.gpu,s.memory,s.disk,s.receive,s.transmit,s.cpuTemp,s.gpuTemp,s.vram,s.gpuPower};
-            string[] units={"%","%","%","%"," KB/s"," KB/s"," °C"," °C"," MB"," W"};
-            for(int i=0;i<values.Length;i++)monitorMetrics[i].Text=values[i].HasValue?values[i].Value.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+units[i]:"N/A";
+            MonitorSample s=PcMonitor.Snapshot();double?[] values={s.cpu,s.cpuTemp,s.cpuClock,s.cpuPower,s.gpu,s.gpuTemp,s.vram,s.gpuPower,s.gpuClock,s.gpuFan,s.memory,s.ramUsed,s.disk,s.diskFree,s.receive,s.transmit};
+            string[] units={"%"," \u00b0C"," MHz"," W","%"," \u00b0C"," MB"," W"," MHz","%","%"," GB","%"," GB"," KB/s"," KB/s"};
+            for(int i=0;i<values.Length;i++)monitorMetrics[i].Text=values[i].HasValue?values[i].Value.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+units[i]:"Unavailable";
         }
         void ApplyPluginTile(DeckButton item)
         {
@@ -515,7 +540,7 @@ namespace StroDeck
                 new string[]{"Deck","Performance monitor","Video only","Low power"},
                 new string[]{"Default columns","2 columns","3 columns","4 columns","5 columns","6 columns"},
                 new string[]{"Default rows","2 rows","3 rows","4 rows","5 rows","6 rows"},
-                new string[]{"Default clock","Bold clock","Thin clock","Minimal clock","Hidden clock"},
+                new string[]{"Default clock","Bold clock","Thin clock","Minimal clock","Glass clock","Split clock","Compact clock","Analog clock","Flip clock","Hidden clock"},
                 new string[]{"Default background","Show background","Hide background"},
                 new string[]{"Default style","Graphite","Midnight","Ocean","Warm charcoal"}
             };
@@ -528,7 +553,7 @@ namespace StroDeck
             Button copyProfile=MakeButton("Copy profile link",210,delegate {
                 string n=name.Text.Trim();if(n.Length==0||n.Length>48){MessageBox.Show(this,"Enter a name of 1 to 48 characters.");return;}
                 string[] views={"deck","monitor","video","low"};
-                string[] clocks={"default","bold","thin","minimal","hidden"};
+                string[] clocks={"default","bold","thin","minimal","glass","split","compact","analog","flip","hidden"};
                 string[] backgrounds={"default","show","hide"};
                 string[] themes={"default","graphite","midnight","ocean","warm"};
                 string url=CurrentUrl()+"?profile="+Uri.EscapeDataString(n)+"&view="+views[controls[0].SelectedIndex]+
@@ -548,26 +573,29 @@ namespace StroDeck
             Button download=MakeButton("Download verified ZIP",210,null); download.Enabled=false;
             Button check=MakeButton("Check for updates",210,null);
             check.Click+=delegate {
+                if(Interlocked.CompareExchange(ref updateBusy,1,0)!=0){updateStatus.Text="An update check is already running.";return;}
                 check.Enabled=false; download.Enabled=false; updateStatus.Text="Checking GitHub...";
                 ThreadPool.QueueUserWorkItem(delegate {
                     ReleaseUpdate result=null; string message;
                     try {result=ReleaseUpdate.Check();message=result==null?"You have the latest stable version.":"Available: "+result.Tag;}
                     catch {message="Could not check updates. Try again later.";}
+                    finally{Interlocked.Exchange(ref updateBusy,0);}
                     try {BeginInvoke((MethodInvoker)delegate {offeredUpdate=result; updateStatus.Text=message;check.Enabled=true;download.Enabled=result!=null;});}catch{}
                 });
             };
             download.Click+=delegate {
-                ReleaseUpdate item=offeredUpdate;if(item==null)return;download.Enabled=false;check.Enabled=false;updateStatus.Text="Downloading and verifying...";
+                ReleaseUpdate item=offeredUpdate;if(item==null||Interlocked.CompareExchange(ref updateBusy,1,0)!=0)return;download.Enabled=false;check.Enabled=false;updateStatus.Text="Downloading and verifying...";
                 ThreadPool.QueueUserWorkItem(delegate {
                     string path=null,message;
                     try {path=item.Download();message="Verified ZIP saved in Downloads. Close Stro-Deck before replacing application files; preserve deck-config.txt, icons and backgrounds.";}
                     catch {message="Download failed or checksum did not match.";}
+                    finally{Interlocked.Exchange(ref updateBusy,0);}
                     try {BeginInvoke((MethodInvoker)delegate {updateStatus.Text=message;check.Enabled=true;download.Enabled=true;if(path!=null)Process.Start("explorer.exe","/select,\""+path+"\"");});}catch{}
                 });
             };
             f.Controls.Add(check);f.Controls.Add(download);
             autoCheck=UpdateSettings.Read("check");autoDownload=UpdateSettings.Read("download");
-            UiCheck automatic=new UiCheck();automatic.Text="Check automatically once a day";automatic.Width=390;automatic.Checked=autoCheck;f.Controls.Add(automatic);
+            UiCheck automatic=new UiCheck();automatic.Text="Check automatically once a day (recommended)";automatic.Width=390;automatic.Checked=autoCheck;f.Controls.Add(automatic);
             UiCheck preload=new UiCheck();preload.Text="Automatically download verified ZIP updates";preload.Width=430;preload.Checked=autoDownload;preload.Enabled=autoCheck;f.Controls.Add(preload);
             automatic.CheckedChanged+=delegate {autoCheck=automatic.Checked;UpdateSettings.Write("check",autoCheck);preload.Enabled=autoCheck;if(autoCheck)CheckScheduledUpdate();};
             preload.CheckedChanged+=delegate {autoDownload=preload.Checked;UpdateSettings.Write("download",autoDownload);};
@@ -664,7 +692,7 @@ namespace StroDeck
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if (m.Msg != 0x84 || (int)m.Result != 1 || WindowState != FormWindowState.Normal) return;
+            if (FormBorderStyle!=FormBorderStyle.None || m.Msg != 0x84 || (int)m.Result != 1 || WindowState != FormWindowState.Normal) return;
             Point p = PointToClient(Cursor.Position);
             const int b = 7;
             bool l = p.X <= b, r = p.X >= ClientSize.Width - b, t = p.Y <= b, d = p.Y >= ClientSize.Height - b;
@@ -796,7 +824,7 @@ namespace StroDeck
             bar2.Controls.Add(lclock);
 
             cmbClock = MakeCombo(150);
-            cmbClock.Items.AddRange(new string[] { "Bold", "Thin", "Minimal", "Hidden" });
+            cmbClock.Items.AddRange(new string[] { "Bold", "Thin", "Minimal", "Glass", "Split", "Compact", "Analog", "Flip", "Hidden" });
             cmbClock.SelectedIndex = ClockStyleIndex(cfg.ClockStyle);
             cmbClock.SelectedIndexChanged += delegate
             {
@@ -878,13 +906,13 @@ namespace StroDeck
             sections.BackColor=Bg; sections.Margin=new Padding(0);
             sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            sections.RowStyles.Add(new RowStyle(SizeType.Percent,46));
-            sections.RowStyles.Add(new RowStyle(SizeType.Percent,54));
+            sections.RowStyles.Add(new RowStyle(SizeType.Absolute,320));
+            sections.RowStyles.Add(new RowStyle(SizeType.Percent,100));
 
             CardPanel connection, layout, appearance, casting;
             TableLayoutPanel connectionRows=SettingsCard(out connection,"Connection","Local network access",5);
             TableLayoutPanel layoutRows=SettingsCard(out layout,"Deck layout","Default grid on connected displays",3);
-            TableLayoutPanel appearanceRows=SettingsCard(out appearance,"Appearance","Background and clock",5);
+            TableLayoutPanel appearanceRows=SettingsCard(out appearance,"Appearance","Background and clock",9);
             TableLayoutPanel castingRows=SettingsCard(out casting,"Cast to display","Connect a compatible smart display",3);
             sections.Controls.Add(connection,0,0); sections.Controls.Add(layout,1,0);
             sections.Controls.Add(appearance,0,1); sections.Controls.Add(casting,1,1);
@@ -907,6 +935,19 @@ namespace StroDeck
             SettingsRow(appearanceRows,4,"Position",cmbBgPos);
             SettingsRow(appearanceRows,5,"Clock style",cmbClock);
             SettingsRow(appearanceRows,6,"Time format",cmbClockFmt);
+            string[][] clockChoices={new string[]{"off","fade","slide","glow"},new string[]{"small","medium","large"},new string[]{"off","on"},new string[]{"full","date","day","off"}};
+            string[] clockLabels={"Clock animation","Clock size","Show seconds","Date / day"};
+            string[] clockValues={cfg.ClockAnimation,cfg.ClockSize,cfg.ClockSeconds,cfg.ClockDate};
+            for(int i=0;i<clockChoices.Length;i++){
+                int index=i;DarkCombo choice=new DarkCombo();choice.Items.AddRange(clockChoices[i]);choice.SelectedIndex=Math.Max(0,Array.IndexOf(clockChoices[i],clockValues[i]));
+                SettingsRow(appearanceRows,7+i,clockLabels[i],choice);
+                choice.SelectedIndexChanged+=delegate{
+                    if(loadingFields||choice.SelectedIndex<0)return;
+                    string value=clockChoices[index][choice.SelectedIndex];
+                    switch(index){case 0:cfg.ClockAnimation=value;break;case 1:cfg.ClockSize=value;break;case 2:cfg.ClockSeconds=value;break;case 3:cfg.ClockDate=value;break;}
+                    DeckConfig.Save(cfg,configPath);
+                };
+            }
 
             SettingsRow(castingRows,2,"Display IP",txtCastIp);
             SettingsRow(castingRows,3,null,SettingsActions(castNow,chkCastOn));
@@ -1276,6 +1317,7 @@ namespace StroDeck
             {
                 if (e.Button == MouseButtons.Left) ShowEditor();
             };
+            tray.MouseDoubleClick += delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left)ShowEditor();};
             tray.BalloonTipClicked += delegate { ShowEditor(); };
         }
 
@@ -1339,48 +1381,35 @@ namespace StroDeck
 
         void HideToTray()
         {
-            SaveCurrent();
             Hide();
+            SaveCurrent();
             ShowTrayTip();
         }
 
         public void ShowEditor()
         {
-            if (InvokeRequired)
-            {
-                BeginInvoke(new MethodInvoker(ShowEditor));
-                return;
-            }
-            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
-            Show();
-            Activate();
-            BringToFront();
-            RefreshUrl();
-            RefreshTrayState();
+            if(IsDisposed||exiting)return;
+            if(InvokeRequired){try{BeginInvoke(new MethodInvoker(ShowEditor));}catch{}return;}
+            startHidden=false;
+            ShowInTaskbar=true;
+            if(WindowState==FormWindowState.Minimized)WindowState=FormWindowState.Normal;
+            Rectangle bounds=Bounds;
+            if(!Screen.AllScreens.Any(screen=>Rectangle.Intersect(screen.WorkingArea,bounds).Width>=80&&Rectangle.Intersect(screen.WorkingArea,bounds).Height>=40)){Rectangle area=Screen.PrimaryScreen.WorkingArea;Location=new Point(area.Left+20,area.Top+20);}
+            if(!Visible)Show();
+            ShowWindowAsync(Handle,WindowState==FormWindowState.Maximized?3:9);
+            BringToFront();Activate();
+            if(!SetForegroundWindow(Handle)&&GetForegroundWindow()!=Handle)FlashWindow(Handle,true);
         }
 
         void WatchForShow()
         {
-            if (showEvent == null) return;
-            Thread th = new Thread(delegate()
-            {
-                while (true)
-                {
-                    try
-                    {
-                        if (!showEvent.WaitOne()) break;
-                    }
-                    catch { break; }
-                    try
-                    {
-                        if (IsDisposed) break;
-                        BeginInvoke(new MethodInvoker(ShowEditor));
-                    }
-                    catch { break; }
-                }
-            });
-            th.IsBackground = true;
-            th.Start();
+            if(showEvent==null)return;
+            // Create the UI handle before registering; no polling or lost callback on hidden startup.
+            IntPtr window=Handle;
+            showRegistration=ThreadPool.RegisterWaitForSingleObject(showEvent,delegate(object state,bool timeout){
+                if(IsDisposed||exiting)return;
+                try{BeginInvoke(new MethodInvoker(ShowEditor));}catch{}
+            },null,Timeout.Infinite,false);
         }
 
         void SetCastEnabled(bool on)
@@ -1506,7 +1535,7 @@ namespace StroDeck
 
         // ---------- config / ui helpers ----------
 
-        static readonly string[] ClockStyles = { "bold", "thin", "minimal", "hidden" };
+        static readonly string[] ClockStyles = { "bold", "thin", "minimal", "glass", "split", "compact", "analog", "flip", "hidden" };
 
         static int ClockStyleIndex(string s)
         {
@@ -2192,15 +2221,10 @@ namespace StroDeck
             }
         }
 
-        protected override void SetVisibleCore(bool value)
+        protected override void OnShown(EventArgs e)
         {
-            if (startHidden && !IsHandleCreated)
-            {
-                CreateHandle();
-                base.SetVisibleCore(false);
-                return;
-            }
-            base.SetVisibleCore(value);
+            base.OnShown(e);
+            if(startHidden)BeginInvoke(new MethodInvoker(delegate{if(startHidden){startHidden=false;Hide();}}));
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -2215,6 +2239,7 @@ namespace StroDeck
             SaveCurrent();
             if (netTimer != null) netTimer.Stop();
             if (uiTimer != null) uiTimer.Stop();
+            if(showRegistration!=null){showRegistration.Unregister(null);showRegistration=null;}
             if (updateTimer != null) {updateTimer.Stop();updateTimer.Dispose();}
             ScreenShare.Stop();
             VideoRelay.Stop();

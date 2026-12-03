@@ -1,5 +1,7 @@
 using System;
 using System.Threading;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Text.RegularExpressions;
 
@@ -7,6 +9,7 @@ namespace StroDeck
 {
     internal static class Program
     {
+        [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int pid);
         [STAThread]
         static void Main()
         {
@@ -15,14 +18,20 @@ namespace StroDeck
             {
                 if (!created)
                 {
-                    try
-                    {
-                        using (EventWaitHandle show = EventWaitHandle.OpenExisting("Stro-Deck_show"))
-                        {
-                            show.Set();
+                    // A user-initiated launch may transfer its foreground permission to the running instance.
+                    if(Array.IndexOf(Environment.GetCommandLineArgs(),"--tray")>=0)return;
+                    try{
+                        using(Process self=Process.GetCurrentProcess())
+                        foreach(Process other in Process.GetProcessesByName(self.ProcessName)){
+                            using(other){
+                                try{if(other.Id!=self.Id&&other.SessionId==self.SessionId&&String.Equals(other.MainModule.FileName,self.MainModule.FileName,StringComparison.OrdinalIgnoreCase))AllowSetForegroundWindow(other.Id);}catch{}
+                            }
                         }
-                    }
-                    catch { }
+                        for(int i=0;i<20;i++){
+                            try{using(EventWaitHandle signal=EventWaitHandle.OpenExisting("Stro-Deck_show")){signal.Set();break;}}
+                            catch(WaitHandleCannotBeOpenedException){Thread.Sleep(100);}
+                        }
+                    }catch{}
                     return;
                 }
 

@@ -2,7 +2,7 @@ name: Publish Windows release
 on:
   push:
     tags:
-      - 'v1.0.3'
+      - 'v1.0.4'
 permissions:
   contents: write
 jobs:
@@ -16,20 +16,26 @@ jobs:
       - name: Build and validate
         shell: powershell
         run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\build.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_network_selection.ps1
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_network_selection.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Network tests failed' }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_deck_server.ps1
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_deck_server.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Authorization tests failed' }
-          powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_features.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Feature tests failed" }
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_ui_controls.ps1
+          if ($LASTEXITCODE -ne 0) { throw "UI tests failed" }
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\test_updates.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Updater checks failed" }
+          powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\package-release.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
-      - name: Publish v1.0.3
+      - name: Publish v1.0.4
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $hash = (Get-FileHash .\release\Stro-Deck-v1.0.3.zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  Stro-Deck-v1.0.3.zip" | Set-Content -Encoding Ascii .\release\SHA256SUMS.txt
-          gh release create v1.0.3 .\release\Stro-Deck-v1.0.3.zip .\Stro-Deck.exe .\release\SHA256SUMS.txt --verify-tag --title "Stro-Deck v1.0.3" --notes-file RELEASE-v1.0.3.md --latest
+          $hash = (Get-FileHash .\release\Stro-Deck-v1.0.4.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  Stro-Deck-v1.0.4.zip" | Set-Content -Encoding Ascii .\release\SHA256SUMS.txt
+          gh release create v1.0.4 .\release\Stro-Deck-v1.0.4.zip .\Stro-Deck.exe .\release\SHA256SUMS.txt --verify-tag --title "Stro-Deck v1.0.4" --notes-file RELEASE-v1.0.4.md --latest
           if ($LASTEXITCODE -ne 0) { throw 'Release publication failed' }

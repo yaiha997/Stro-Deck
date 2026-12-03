@@ -49,8 +49,10 @@ const server=http.createServer((req,res)=>{
     await b.locator('#pairSubmit').tap();
     await b.locator('#pairPanel').waitFor({state:'hidden'});
     await b.waitForFunction(()=>document.querySelector('#metric-cpu').textContent==='23.0%');
-    assert.equal(await b.locator('#metric-cpuTemp').textContent(),'55.0 °C');
-    assert.equal(await b.locator('#metric-gpuTemp').textContent(),'N/A');
+    assert.equal(await b.locator('#monitorGrid img').count(),16);
+    await b.waitForFunction(()=>Array.from(document.querySelectorAll('#monitorGrid img')).every(i=>i.complete&&i.naturalWidth===96));
+    assert.equal(await b.locator('#metric-cpuTemp').textContent(),'55.0 \u00b0C');
+    assert.equal(await b.locator('#metric-gpuTemp').textContent(),'Unavailable');
     assert.deepEqual(errors,[]);
     console.log('Browser profile persistence, independent layout, touch pairing and sensor display passed.');
   }finally{await browser.close();server.close();}
