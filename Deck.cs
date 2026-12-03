@@ -789,7 +789,7 @@ namespace StroDeck
                         foreach(System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders())if(c.MimeType=="image/jpeg")jpeg=c;
                         if(jpeg==null)return null;
                         using(System.Drawing.Imaging.EncoderParameters p=new System.Drawing.Imaging.EncoderParameters(1))
-                        {p.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,82L);scaled.Save(stream,jpeg,p);}
+                        {p.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,76L);scaled.Save(stream,jpeg,p);}
                         if(!active)return null;cached=stream.ToArray();lastFrame=captureStarted;Interlocked.Increment(ref frameSequence);return cached;
                     }
                 }catch{return null;}
@@ -1421,7 +1421,7 @@ namespace StroDeck
                         string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
                         if(!IsValidSession(token))Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair this browser"));
                         else if(!ScreenShare.Active || !ScreenShare.TryStream())Send(ns,404,"text/plain",Encoding.UTF8.GetBytes("Sharing is off or busy"));
-                        else try{SendScreenStream(ns,token);}finally{ScreenShare.EndStream();}
+                        else try{client.NoDelay=true;SendScreenStream(ns,token);}finally{ScreenShare.EndStream();}
                     }
                     else if (method == "GET" && path == "/api/screen/frame")
                     {
@@ -1768,7 +1768,8 @@ namespace StroDeck
             {
                 byte[] frame=ScreenShare.Frame();long seq=ScreenShare.Sequence;
                 if(frame==null||!ScreenShare.Active)break;
-                if(seq!=last){
+                if(seq==last){Thread.Sleep(1);continue;}
+                {
                     byte[] part=Encoding.ASCII.GetBytes("--stroframe\r\nContent-Type: image/jpeg\r\nContent-Length: "+frame.Length.ToString(CultureInfo.InvariantCulture)+"\r\n\r\n");
                     ns.Write(part,0,part.Length);ns.Write(frame,0,frame.Length);ns.WriteByte(13);ns.WriteByte(10);ns.Flush();last=seq;
                 }
