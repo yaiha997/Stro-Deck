@@ -31,6 +31,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax failed' }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+      - name: Browser profile and pairing checks
+        shell: powershell
+        run: |
+          $testDeps = Join-Path $env:RUNNER_TEMP 'stro-browser-tests'
+          npm.cmd install --prefix $testDeps --no-save --ignore-scripts playwright@1.51.1
+          if ($LASTEXITCODE -ne 0) { throw 'Browser test dependencies failed' }
+          $env:NODE_PATH = Join-Path $testDeps 'node_modules'
+          node tests/browser_profiles.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Browser tests failed' }
       - uses: actions/upload-artifact@v4
         with:
           name: Stro-Deck-v1.0.4-validation
