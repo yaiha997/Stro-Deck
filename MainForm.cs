@@ -216,7 +216,8 @@ namespace StroDeck
             nav.AutoScroll = true;
             nav.FlowDirection = FlowDirection.TopDown;
             nav.WrapContents = false;
-            nav.Height = 500;
+            nav.Padding = new Padding(0,0,0,8);
+            nav.Resize += delegate { foreach(Control item in nav.Controls) item.Width=Math.Max(96,nav.ClientSize.Width-8-SystemInformation.VerticalScrollBarWidth); };
             side.Controls.Add(nav);
             Label brand = new Label();
             brand.Text = "Stro-Deck"; brand.Font = new Font("Segoe UI", 18f, FontStyle.Bold);
@@ -255,6 +256,7 @@ namespace StroDeck
             footer.Dock = DockStyle.Bottom; footer.Height = 36;
             footer.ForeColor = Muted; footer.Text = "LOCAL WORKSPACE";
             side.Controls.Add(footer);
+            nav.BringToFront();
 
             Panel title = new Panel();
             title.Dock = DockStyle.Fill; title.Margin = new Padding(0);
@@ -294,10 +296,12 @@ namespace StroDeck
             content.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
             content.Controls.Add(BuildGridArea(), 0, 0);
             content.Controls.Add(BuildEditor(), 1, 0);
+            content.Resize += delegate {content.ColumnStyles[1].Width=Math.Max(300,Math.Min(460,content.ClientSize.Width*0.29f));};
             workspace.Controls.Add(content);
             settings = new Panel(); settings.Dock = DockStyle.Fill; settings.AutoScroll = true;
             Control header = BuildHeader();
             header.Dock = DockStyle.Top; header.Height = 644;
+            settings.Resize += delegate { header.Width = Math.Max(0,settings.ClientSize.Width-SystemInformation.VerticalScrollBarWidth); header.Height = Math.Max(644,settings.ClientSize.Height); };
             settings.Controls.Add(header);
             videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
             monitorPanel = BuildMonitor(); pluginPanel = BuildPlugins(); devicePanel = BuildDevices(); updatePanel = BuildUpdates();
@@ -354,8 +358,20 @@ namespace StroDeck
             card.Controls.Add(flow);
             Label h=FieldLabel(title); h.AutoSize=false; h.Width=650; h.Height=40; h.Font=new Font("Segoe UI",18f,FontStyle.Bold); h.ForeColor=Fg; flow.Controls.Add(h);
             Label d=FieldLabel(detail); d.AutoSize=false; d.Width=650; d.Height=58; flow.Controls.Add(d);
-            flow.Resize+=delegate {h.Width=d.Width=Math.Max(220,flow.ClientSize.Width-26);};
+            flow.Resize+=delegate {ResizeFeatureRows(flow);};
+            flow.ControlAdded+=delegate {ResizeFeatureRows(flow);};
             return flow;
+        }
+        static void ResizeFeatureRows(FlowLayoutPanel flow)
+        {
+            int width=Math.Max(180,flow.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-8);
+            foreach(Control child in flow.Controls)
+            {
+                if(child.Width!=width)child.Width=width;
+                child.Dock=DockStyle.None;
+                child.Anchor=AnchorStyles.Top|AnchorStyles.Left;
+                child.Margin=new Padding(0,3,0,5);
+            }
         }
         Panel BuildMonitor()
         {
@@ -371,7 +387,7 @@ namespace StroDeck
                 Label value=FieldLabel("N/A");value.Dock=DockStyle.Fill;value.Font=new Font("Segoe UI",22f,FontStyle.Bold);value.ForeColor=Accent;
                 card.Controls.Add(value);card.Controls.Add(name);cards.Controls.Add(card,i%2,i/2);monitorMetrics[i]=value;
             }
-            f.Controls.Add(cards);f.Resize+=delegate{cards.Width=Math.Max(240,f.ClientSize.Width-26);};
+            f.Controls.Add(cards);f.Resize+=delegate{cards.Width=Math.Max(180,f.ClientSize.Width-SystemInformation.VerticalScrollBarWidth-8); cards.Height=Math.Max(500,f.ClientSize.Height-170);};
             f.Controls.Add(MakeButton("Open monitor on display",210,delegate { Process.Start(CurrentUrl()+"?view=monitor"); }));
             return host;
         }
@@ -520,10 +536,11 @@ namespace StroDeck
             Panel host = new Panel(); host.Padding = new Padding(12, 0, 12, 12);
             CardPanel card = new CardPanel(); card.Dock = DockStyle.Fill; card.Padding = new Padding(24);
             host.Controls.Add(card);
-            TableLayoutPanel t = new TableLayoutPanel(); t.Dock = DockStyle.Top; t.Height = 400;
+            Panel scroll = new Panel(); scroll.Dock=DockStyle.Fill;scroll.AutoScroll=true;card.Controls.Add(scroll);
+            TableLayoutPanel t = new TableLayoutPanel(); t.Dock = DockStyle.Top; t.Height = 430;
             t.ColumnCount = 1; t.RowCount = 10; t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             foreach (int h in new int[] { 36, 52, 24, 38, 28, 44, 28, 44, 48, 50 }) t.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
-            card.Controls.Add(t);
+            scroll.Controls.Add(t);
             Label title = FieldLabel("Silent video display"); title.Font = new Font("Segoe UI", 18f, FontStyle.Bold); title.ForeColor = Fg;
             t.Controls.Add(title, 0, 0);
             t.Controls.Add(FieldLabel("Play supported public YouTube, Twitch or direct video links using this PC's connection. Audio is removed."), 0, 1);
@@ -540,12 +557,15 @@ namespace StroDeck
             videoMode.SelectedIndex = cfg.VideoOnly ? 1 : 0;
             videoMode.SelectedIndexChanged += delegate { cfg.VideoOnly = videoMode.SelectedIndex == 1; DeckConfig.Save(cfg, configPath); };
             t.Controls.Add(videoMode, 0, 7);
-            FlowLayoutPanel row = new FlowLayoutPanel(); row.Dock = DockStyle.Fill; row.WrapContents = false;
+            TableLayoutPanel row = new TableLayoutPanel(); row.Dock = DockStyle.Fill; row.ColumnCount=3;row.RowCount=1;
+            for(int i=0;i<3;i++)row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,33.333f));
+            row.RowStyles.Add(new RowStyle(SizeType.Percent,100));
             Button start = MakeButton("Play video", 150, delegate { StartVideoFromFields(); });
             start.BackColor = Theme.Accent; start.ForeColor = Bg; ((UiButton)start).HoverColor = Theme.AccentSoft;
-            row.Controls.Add(start);
-            row.Controls.Add(MakeButton("Stop video", 120, delegate { cfg.VideoEnabled = false; DeckConfig.Save(cfg, configPath); VideoRelay.Stop(); UpdateVideoStatus(); }));
-            row.Controls.Add(MakeButton("Open display", 120, delegate { OpenUrl(); }));
+            row.Controls.Add(start,0,0);
+            row.Controls.Add(MakeButton("Stop video", 120, delegate { cfg.VideoEnabled = false; DeckConfig.Save(cfg, configPath); VideoRelay.Stop(); UpdateVideoStatus(); }),1,0);
+            row.Controls.Add(MakeButton("Open display", 120, delegate { OpenUrl(); }),2,0);
+            foreach(Control button in row.Controls)button.Dock=DockStyle.Fill;
             t.Controls.Add(row, 0, 8);
             videoStatus = FieldLabel("Ready"); videoStatus.AutoEllipsis = true; t.Controls.Add(videoStatus, 0, 9);
             return host;
@@ -796,8 +816,8 @@ namespace StroDeck
             sections.BackColor=Bg; sections.Margin=new Padding(0);
             sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             sections.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
-            sections.RowStyles.Add(new RowStyle(SizeType.Absolute,280));
-            sections.RowStyles.Add(new RowStyle(SizeType.Absolute,332));
+            sections.RowStyles.Add(new RowStyle(SizeType.Percent,46));
+            sections.RowStyles.Add(new RowStyle(SizeType.Percent,54));
 
             CardPanel connection, layout, appearance, casting;
             TableLayoutPanel connectionRows=SettingsCard(out connection,"Connection","Local network access",5);
@@ -965,7 +985,7 @@ namespace StroDeck
             tabBar.Dock = DockStyle.Top;
             tabBar.Height = 42;
             tabBar.WrapContents = false;
-            tabBar.AutoScroll = false;
+            tabBar.AutoScroll = true;
             tabBar.BackColor = Color.Transparent;
             tabBar.Margin = new Padding(0);
             card.Controls.Add(tabBar);
@@ -1035,11 +1055,14 @@ namespace StroDeck
             card.Dock = DockStyle.Fill; card.Padding = new Padding(16); card.Radius = 18;
             host.Controls.Add(card);
             TableLayoutPanel t = new TableLayoutPanel();
-            t.Dock = DockStyle.Fill; t.ColumnCount = 1; t.RowCount = 14; t.Margin = new Padding(0);
+            Panel editorScroll=new Panel();editorScroll.Dock=DockStyle.Fill;editorScroll.AutoScroll=true;card.Controls.Add(editorScroll);
+            t.Dock = DockStyle.Top; t.ColumnCount = 1; t.RowCount = 14; t.Margin = new Padding(0);
             t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             int[] heights = { 30, 25, 22, 36, 22, 36, 22, 36, 22, 36, 22, 36, 50, 90 };
             foreach (int h in heights) t.RowStyles.Add(new RowStyle(SizeType.Absolute, h));
-            card.Controls.Add(t);
+            t.Height=heights.Sum()+4;
+            editorScroll.Controls.Add(t);
+            editorScroll.Resize+=delegate{t.Height=Math.Max(heights.Sum()+4,editorScroll.ClientSize.Height);};
             lblSection = FieldLabel("Selected tile");
             lblSection.Font = new Font("Segoe UI", 13f, FontStyle.Bold); lblSection.ForeColor = Fg;
             t.Controls.Add(lblSection, 0, 0);
@@ -1084,7 +1107,6 @@ namespace StroDeck
             actions.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             lblNet = FieldLabel("Changes go live automatically");
             lblNet.Visible = false; card.Controls.Add(lblNet);
-            t.AutoScroll = true;
             return host;
         }
 
