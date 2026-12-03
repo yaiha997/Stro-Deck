@@ -104,3 +104,5 @@ The Windows workspace uses adaptive cards and scrollable settings. Browser profi
 ## Screen Sharing (preview)
 
 Select an existing Windows display and explicitly enable sharing in the desktop app. Sharing continues until stopped or the app exits. Paired browsers can view a persistent MJPEG stream targeting 30 FPS at 720p, 1080p or 1440p (actual rate depends on hardware and network). Remote input is separately opt-in. Native single-finger Windows touch, a continuous scroll fallback, drag mode and basic keyboard keys are supported. No virtual display driver, native multi-touch gestures or encrypted remote desktop are included. Use only on a trusted private LAN.
+
+Screen Sharing uses low-latency fragmented H.264 video when FFmpeg and the browser's Media Source Extensions support it; NVIDIA NVENC is attempted first, with software/JPEG fallbacks. Smart Touch scrolls on a quick swipe and starts a live drag after holding for 280 ms. Sharing and input still require explicit desktop consent and browser pairing.

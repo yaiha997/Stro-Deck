@@ -394,7 +394,7 @@ namespace StroDeck
         }
         Panel BuildScreenSharing()
         {
-            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Share your PC screen","Mirror a Windows display at up to 30 FPS. Sharing stays active until stopped or the app exits. Use a trusted private network only.");
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Share your PC screen","Mirror a Windows display using low-latency H.264 video at up to 30 FPS. Sharing stays active until stopped or the app exits. Use a trusted private network only.");
             Label choose=FieldLabel("Select display");choose.Height=24;f.Controls.Add(choose);
             DarkCombo monitors=new DarkCombo();monitors.Height=40;f.Controls.Add(monitors);
             Action refresh=delegate {monitors.SelectedIndex=-1;monitors.Items.Clear();foreach(Screen s in Screen.AllScreens)monitors.Items.Add(s.DeviceName+(s.Primary?" (Primary)":"")+"  "+s.Bounds.Width+" x "+s.Bounds.Height);if(monitors.Items.Count>0)monitors.SelectedIndex=0;};
