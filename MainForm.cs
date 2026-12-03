@@ -153,7 +153,7 @@ namespace StroDeck
 
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 2000;
-            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); if(screenStatus!=null)screenStatus.Text=ScreenShare.Active?(ScreenShare.ControlEnabled?"Sharing active / remote control on":"Sharing active / view only"):"Sharing off"; };
+            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); if(padStatus!=null)padStatus.Text=PrecisionPad.Enabled?(PrecisionPad.Busy?"Connected / control active":"Enabled / waiting for a device"):"Trackpad off"; if(screenStatus!=null)screenStatus.Text=ScreenShare.Active?(ScreenShare.ControlEnabled?"Sharing active / remote control on":"Sharing active / view only"):"Sharing off"; };
             uiTimer.Start();
             StartUpdateSchedule();
 
@@ -174,9 +174,9 @@ namespace StroDeck
         }
 
         Panel workspace, settings;
-        UiButton navDeck, navSettings, navVideo, navMonitor, navPlugins, navDevices, navUpdates, navScreen;
-        Panel screenPanel;
-        Label screenStatus;
+        UiButton navDeck, navSettings, navVideo, navMonitor, navPlugins, navDevices, navUpdates, navScreen, navPad;
+        Panel screenPanel, padPanel;
+        Label screenStatus, padStatus;
         Panel monitorPanel, pluginPanel, devicePanel, updatePanel;
         Label[] monitorMetrics;
         Label updateStatus;
@@ -236,6 +236,7 @@ namespace StroDeck
             navVideo = NavButton("Video display", delegate { ShowVideoSettings(); });
             nav.Controls.Add(navVideo);
             navScreen=NavButton("Screen Sharing",delegate{ShowPage(screenPanel,navScreen,"Screen Sharing");});nav.Controls.Add(navScreen);
+            navPad=NavButton("Precision Trackpad",delegate{ShowPage(padPanel,navPad,"Precision Trackpad");});nav.Controls.Add(navPad);
             navMonitor = NavButton("PC Monitor", delegate { ShowPage(monitorPanel, navMonitor, "PC Monitor"); });
             navPlugins = NavButton("Plugin Store", delegate { ShowPage(pluginPanel, navPlugins, "Plugin Store"); });
             navDevices = NavButton("Device Profiles", delegate { ShowPage(devicePanel, navDevices, "Device Profiles"); });
@@ -308,9 +309,9 @@ namespace StroDeck
             settings.Resize += delegate { header.Width = Math.Max(0,settings.ClientSize.Width-SystemInformation.VerticalScrollBarWidth); header.Height = Math.Max(644,settings.ClientSize.Height); };
             settings.Controls.Add(header);
             videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
-            screenPanel=BuildScreenSharing();
+            screenPanel=BuildScreenSharing();padPanel=BuildTrackpad();
             monitorPanel = BuildMonitor(); pluginPanel = BuildPlugins(); devicePanel = BuildDevices(); updatePanel = BuildUpdates();
-            foreach (Panel panel in new Panel[] {monitorPanel,pluginPanel,devicePanel,updatePanel,screenPanel}) {panel.Dock=DockStyle.Fill; body.Controls.Add(panel);}
+            foreach (Panel panel in new Panel[] {monitorPanel,pluginPanel,devicePanel,updatePanel,screenPanel,padPanel}) {panel.Dock=DockStyle.Fill; body.Controls.Add(panel);}
             body.Controls.Add(videoSettings); body.Controls.Add(settings); body.Controls.Add(workspace);
             ShowWorkspace(false);
         }
@@ -342,8 +343,8 @@ namespace StroDeck
 
         void ShowPage(Panel target, UiButton selectedNav, string title)
         {
-            foreach (Panel p in new Panel[] {workspace,settings,videoSettings,monitorPanel,pluginPanel,devicePanel,updatePanel,screenPanel}) p.Visible = p == target;
-            foreach (UiButton b in new UiButton[] {navDeck,navSettings,navVideo,navMonitor,navPlugins,navDevices,navUpdates,navScreen})
+            foreach (Panel p in new Panel[] {workspace,settings,videoSettings,monitorPanel,pluginPanel,devicePanel,updatePanel,screenPanel,padPanel}) p.Visible = p == target;
+            foreach (UiButton b in new UiButton[] {navDeck,navSettings,navVideo,navMonitor,navPlugins,navDevices,navUpdates,navScreen,navPad})
             {
                 b.BackColor = b == selectedNav ? Theme.Hover : Theme.PanelBg;
                 b.ForeColor = b == selectedNav ? Accent : Fg; b.Invalidate();
@@ -392,6 +393,23 @@ namespace StroDeck
                 child.Margin=new Padding(0,3,0,5);
             }
         }
+        Panel BuildTrackpad()
+        {
+            Panel host;FlowLayoutPanel f=FeaturePage(out host,"Precision Trackpad","Use a paired phone or tablet as a wireless multi-finger trackpad. No video stream is needed. Enable control here, then open the Trackpad profile.");
+            Label details=FieldLabel("One finger: move, tap, hold and drag. Two fingers: scroll, pinch zoom, right click. Three and four fingers: customizable Windows gestures.");details.Height=64;f.Controls.Add(details);
+            Button enable=MakeButton("Enable trackpad",210,delegate{
+                if(server==null||!server.Running){MessageBox.Show(this,"Start the local server first.");return;}
+                if(MessageBox.Show(this,"Allow one paired browser on this private LAN to control your PC? Screen sharing with remote input will be stopped.","Precision Trackpad",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+                if(ScreenShare.ControlEnabled)ScreenShare.Stop();
+                PrecisionPad.Start();
+            });
+            enable.BackColor=Theme.Accent;enable.ForeColor=Bg;((UiButton)enable).HoverColor=Theme.AccentSoft;f.Controls.Add(enable);
+            f.Controls.Add(MakeButton("Disable trackpad",210,delegate{PrecisionPad.Stop();}));
+            f.Controls.Add(MakeButton("Copy trackpad link",210,delegate{Clipboard.SetText(CurrentUrl()+"?profile=trackpad&view=trackpad");}));
+            padStatus=FieldLabel("Trackpad off");padStatus.Height=40;f.Controls.Add(padStatus);
+            Label safety=FieldLabel("Control is off by default and stops when the server or application exits. Use only a trusted private network. Gesture preferences are stored on each device.");safety.Height=70;f.Controls.Add(safety);
+            return host;
+        }
         Panel BuildScreenSharing()
         {
             Panel host; FlowLayoutPanel f=FeaturePage(out host,"Share your PC screen","Mirror a Windows display using low-latency H.264 video at up to 30 FPS. Sharing stays active until stopped or the app exits. Use a trusted private network only.");
@@ -406,6 +424,7 @@ namespace StroDeck
             Button start=MakeButton("Start sharing",240,delegate{
                 Screen[] screens=Screen.AllScreens;if(monitors.SelectedIndex<0||monitors.SelectedIndex>=screens.Length)return;
                 if(MessageBox.Show(this,"Paired devices on this LAN can view this screen"+(input.Checked?" and control your PC":"")+". Start sharing until manually stopped?","Screen Sharing",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+                if(input.Checked)PrecisionPad.Stop();
                 ScreenShare.Start(screens[monitors.SelectedIndex].DeviceName,input.Checked,new int[]{720,1080,1440}[quality.SelectedIndex]);screenStatus.Text="Sharing active. Stop at any time.";});
             start.BackColor=Theme.Accent;start.ForeColor=Bg;((UiButton)start).HoverColor=Theme.AccentSoft;f.Controls.Add(start);
             f.Controls.Add(MakeButton("Stop sharing",210,delegate{ScreenShare.Stop();screenStatus.Text="Sharing off";}));

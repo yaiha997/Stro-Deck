@@ -936,6 +936,76 @@ namespace StroDeck
         }
     }
 
+    // Relative mouse input, separate from video capture. One explicitly enabled controller.
+    internal static class PrecisionPad
+    {
+        static readonly object Sync=new object();
+        static bool enabled, dragging;
+        static string owner;
+        static long generation;
+        public static bool Enabled {get{lock(Sync)return enabled;}}
+        public static bool Busy {get{lock(Sync)return owner!=null;}}
+        [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+        [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+        static void Mouse(uint f,int x=0,int y=0,int data=0){mouse_event(f,unchecked((uint)x),unchecked((uint)y),unchecked((uint)data),UIntPtr.Zero);}
+        static void Release(){if(dragging)Mouse(4);dragging=false;}
+        public static void Start(){lock(Sync){Release();owner=null;generation++;enabled=true;}}
+        public static void Stop(){lock(Sync){enabled=false;generation++;Release();owner=null;}}
+        public static bool Open(string id,out long version){lock(Sync){version=generation;if(!enabled||owner!=null)return false;owner=id;return true;}}
+        public static bool Valid(string id,long version){lock(Sync)return enabled&&generation==version&&owner==id;}
+        public static void Close(string id,long version){lock(Sync){if(owner==id&&generation==version){Release();owner=null;}}}
+        static void Chord(params byte[] keys)
+        {
+            int pressed=0;
+            try{foreach(byte k in keys){keybd_event(k,0,0,UIntPtr.Zero);pressed++;}}
+            finally{for(int i=pressed-1;i>=0;i--)keybd_event(keys[i],0,2,UIntPtr.Zero);}
+        }
+        static bool Number(string value,int limit,out int n){return Int32.TryParse(value,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out n)&&n>=-limit&&n<=limit;}
+        public static bool Command(string id,long version,string command)
+        {
+            lock(Sync)
+            {
+                if(!enabled||owner!=id||generation!=version||command.Length>96)return false;
+                string[] p=command.Split(',');int x,y;
+                switch(p[0]){
+                    case "m":
+                        if(p.Length!=3||!Number(p[1],500,out x)||!Number(p[2],500,out y))return false;
+                        Mouse(1,x,y);return true;
+                    case "w":
+                        if(p.Length!=3||!Number(p[1],480,out x)||!Number(p[2],480,out y)||dragging)return false;
+                        if(y!=0)Mouse(0x800,0,0,y);if(x!=0)Mouse(0x1000,0,0,x);return true;
+                    case "z":
+                        if(p.Length!=2||!Number(p[1],240,out y)||dragging)return false;
+                        keybd_event(17,0,0,UIntPtr.Zero);try{Mouse(0x800,0,0,y);}finally{keybd_event(17,0,2,UIntPtr.Zero);}return true;
+                    case "down":if(p.Length!=1)return false;if(!dragging){Mouse(2);dragging=true;}return true;
+                    case "up":if(p.Length!=1)return false;Release();return true;
+                }
+                if(p.Length!=1||dragging)return false;
+                switch(p[0]){
+                    case "left":Mouse(2);Mouse(4);return true;
+                    case "right":Mouse(8);Mouse(16);return true;
+                    case "middle":Mouse(32);Mouse(64);return true;
+                    case "task":Chord(91,9);return true;
+                    case "desktop":Chord(91,68);return true;
+                    case "nextapp":Chord(18,9);return true;
+                    case "prevapp":Chord(18,16,9);return true;
+                    case "leftdesk":Chord(91,17,37);return true;
+                    case "rightdesk":Chord(91,17,39);return true;
+                    case "back":Chord(18,37);return true;
+                    case "forward":Chord(18,39);return true;
+                    case "start":Chord(91);return true;
+                    case "volumeup":Chord(175);return true;
+                    case "volumedown":Chord(174);return true;
+                    case "mute":Chord(173);return true;
+                    case "play":Chord(179);return true;
+                    case "escape":Chord(27);return true;
+                    case "none":return true;
+                    default:return false;
+                }
+            }
+        }
+    }
+
     internal class DeckServer
     {
         TcpListener listener;
@@ -1232,6 +1302,7 @@ namespace StroDeck
         public void Stop()
         {
             Running = false;
+            PrecisionPad.Stop();
             if (Now != null) Now.Stop();
             try { if (listener != null) listener.Stop(); }
             catch { }
@@ -1449,6 +1520,18 @@ namespace StroDeck
                         if (VideoRelay.TryFile(path, out file, out mime))
                             SendFile(ns, file, mime, headers.ContainsKey("Range") ? headers["Range"] : null);
                         else Send(ns, 404, "text/plain", Encoding.UTF8.GetBytes("Video is not ready"));
+                    }
+                    else if (method == "GET" && path == "/api/trackpad/status")
+                    {
+                        string token=headers.ContainsKey("Cookie")?CookieValue(headers["Cookie"]):null;
+                        if(!IsValidSession(token))Send(ns,403,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else Send(ns,200,"application/json",Encoding.UTF8.GetBytes("{\"enabled\":"+(PrecisionPad.Enabled?"true":"false")+",\"busy\":"+(PrecisionPad.Busy?"true":"false")+"}"));
+                    }
+                    else if (method == "GET" && path == "/api/trackpad/socket")
+                    {
+                        if(!IsAuthorizedAction(headers,host,localAddress)||!PrecisionPad.Enabled)Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair and enable trackpad on the PC"));
+                        else if(contentLength!=0||data.Length!=bodyStart)Send(ns,400,"text/plain",Encoding.UTF8.GetBytes("Invalid upgrade"));
+                        else ServeTrackpad(client,ns,headers);
                     }
                     else if (method == "GET" && path == "/api/screen/status")
                     {
@@ -1805,6 +1888,60 @@ namespace StroDeck
             ns.Flush();
         }
 
+        static bool HeaderToken(Dictionary<string,string> h,string name,string token)
+        {
+            if(!h.ContainsKey(name))return false;
+            foreach(string p in h[name].Split(','))if(p.Trim().Equals(token,StringComparison.OrdinalIgnoreCase))return true;
+            return false;
+        }
+        static byte[] ReadExact(Stream s,int n)
+        {
+            byte[] b=new byte[n];int offset=0;
+            while(offset<n){int k=s.Read(b,offset,n-offset);if(k<=0)throw new EndOfStreamException();offset+=k;}
+            return b;
+        }
+        static void PadFrame(Stream s,int op,byte[] data)
+        {
+            if(data.Length>125)throw new InvalidDataException();
+            byte[] frame=new byte[2+data.Length];frame[0]=(byte)(0x80|op);frame[1]=(byte)data.Length;
+            Buffer.BlockCopy(data,0,frame,2,data.Length);s.Write(frame,0,frame.Length);
+        }
+        void ServeTrackpad(TcpClient client,NetworkStream ns,Dictionary<string,string> headers)
+        {
+            string key=headers.ContainsKey("Sec-WebSocket-Key")?headers["Sec-WebSocket-Key"]:null;
+            bool valid=false;try{valid=key!=null&&Convert.FromBase64String(key).Length==16;}catch{}
+            if(!valid||!HeaderToken(headers,"Connection","upgrade")||!HeaderToken(headers,"Upgrade","websocket")||!headers.ContainsKey("Sec-WebSocket-Version")||headers["Sec-WebSocket-Version"]!="13"){
+                Send(ns,400,"text/plain",Encoding.UTF8.GetBytes("Invalid WebSocket handshake"));return;
+            }
+            string id=Guid.NewGuid().ToString("N");long version;
+            if(!PrecisionPad.Open(id,out version)){Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Trackpad busy or disabled"));return;}
+            string token=CookieValue(headers["Cookie"]);
+            try{
+                client.NoDelay=true;client.ReceiveTimeout=3500;client.SendTimeout=2000;
+                string accept;
+                using(SHA1 sha=SHA1.Create())accept=Convert.ToBase64String(sha.ComputeHash(Encoding.ASCII.GetBytes(key+"258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                byte[] upgrade=Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "+accept+"\r\n\r\n");
+                ns.Write(upgrade,0,upgrade.Length);
+                Stopwatch window=Stopwatch.StartNew();int count=0;
+                UTF8Encoding strict=new UTF8Encoding(false,true);
+                while(Running&&PrecisionPad.Valid(id,version)&&IsValidSession(token)){
+                    byte[] header=ReadExact(ns,2);
+                    int op=header[0]&15,len=header[1]&127;
+                    if((header[0]&0xf0)!=0x80||(header[1]&128)==0||len>125||(op!=1&&op!=8&&op!=9&&op!=10))break;
+                    byte[] mask=ReadExact(ns,4),payload=ReadExact(ns,len);
+                    for(int i=0;i<len;i++)payload[i]^=mask[i&3];
+                    if(!Running||!PrecisionPad.Valid(id,version)||!IsValidSession(token))break;
+                    if(op==8){PadFrame(ns,8,new byte[0]);return;}
+                    if(window.ElapsedMilliseconds>=1000){window.Restart();count=0;}
+                    if(++count>240)break;
+                    if(op==9){PadFrame(ns,10,payload);continue;}if(op==10)continue;
+                    string msg=strict.GetString(payload);
+                    if(msg.StartsWith("p,",StringComparison.Ordinal)&&msg.Length<=32){PadFrame(ns,1,payload);continue;}
+                    if(!PrecisionPad.Command(id,version,msg))break;
+                }
+                try{PadFrame(ns,8,new byte[0]);}catch{}
+            }catch{}finally{PrecisionPad.Close(id,version);}
+        }
         void SendScreenVideo(NetworkStream ns,string token)
         {
             long generation=ScreenShare.Generation;
