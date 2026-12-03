@@ -82,6 +82,7 @@ namespace StroDeck
         public Color BorderColor = Theme.Line;
         public int Radius = 10;
         public bool DrawBorder = true;
+        protected virtual int RightTextInset { get { return 10; } }
         bool hover;
         bool down;
 
@@ -155,7 +156,7 @@ namespace StroDeck
             if (Focused && ShowFocusCues && Width > 10 && Height > 10)
                 ControlPaint.DrawFocusRectangle(g, new Rectangle(4, 4, Width - 8, Height - 8), Theme.Accent, fill);
             Color text = Enabled ? ForeColor : Theme.Dim;
-            Rectangle tr = new Rectangle(10, 0, Math.Max(0, Width - 20), Height);
+            Rectangle tr = new Rectangle(10, 0, Math.Max(0, Width - 10 - RightTextInset), Height);
             TextRenderer.DrawText(g, Text, Font, tr, text,
                 (TextAlign == ContentAlignment.MiddleLeft ? TextFormatFlags.Left : TextFormatFlags.HorizontalCenter) | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
@@ -295,6 +296,7 @@ namespace StroDeck
                 if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
             }
         }
+        protected override int RightTextInset { get { return 30; } }
         public DarkCombo()
         {
             Height = 34; Radius = 10; TextAlign = ContentAlignment.MiddleLeft;
@@ -305,8 +307,6 @@ namespace StroDeck
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            Rectangle r = new Rectangle(Math.Max(0, Width-30), 3, 26, Math.Max(0, Height-6));
-            using (SolidBrush b = new SolidBrush(Theme.CardBg)) e.Graphics.FillRectangle(b, r);
             using (Pen p = new Pen(Theme.Muted, 1.5f))
             {
                 int x = Width-17, y = Height/2;

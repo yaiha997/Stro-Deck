@@ -361,8 +361,8 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   /* ---------- render ---------- */
   var lastBg = '';
   var profileParams=new URLSearchParams(location.search),profileId=(profileParams.get('profile')||'default').slice(0,48);
-  var profileKey='strodeck.view.'+profileId, views=['deck','monitor','video','low'], displayView='deck';
-  try {displayView=localStorage.getItem(profileKey)||profileParams.get('view')||'deck';}catch(e){displayView=profileParams.get('view')||'deck';}
+  var profileKey='strodeck.view.'+profileId, views=['deck','monitor','video','low'], displayView='deck', explicitView=false;
+  try {var storedView=localStorage.getItem(profileKey);explicitView=!!(storedView||profileParams.get('view'));displayView=storedView||profileParams.get('view')||'deck';}catch(e){explicitView=!!profileParams.get('view');displayView=profileParams.get('view')||'deck';}
   if(views.indexOf(displayView)<0)displayView='deck';
   var profileMenu=document.getElementById('profileMenu'),monitorView=document.getElementById('monitorView'),monitorBusy=false;
   var metrics=[['CPU','cpu','%'],['GPU 3D','gpu','%'],['Memory','memory','%'],['System drive','disk','%'],['Download','receive',' KB/s'],['Upload','transmit',' KB/s']];
@@ -371,7 +371,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   document.getElementById('profileClose').addEventListener('click',function(){profileMenu.hidden=true;});
   profileMenu.addEventListener('click',function(e){
     var v=e.target.getAttribute('data-view');if(views.indexOf(v)<0)return;
-    displayView=v;try{localStorage.setItem(profileKey,v);}catch(e){}
+    displayView=v;explicitView=true;try{localStorage.setItem(profileKey,v);}catch(e){}
     profileMenu.hidden=true;applyProfile();if(v==='monitor')loadMonitor();
   });
   function applyProfile(){
@@ -393,7 +393,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   function updateRelay(s) {
     var on = displayView !== 'low' && displayView !== 'monitor' && (s.videoMode === 'vod' || s.videoMode === 'live');
     document.body.classList.toggle('relay-active', on);
-    document.body.classList.toggle('relay-only', on && (displayView === 'video' || !!s.videoOnly));
+    document.body.classList.toggle('relay-only', on && (displayView === 'video' || (!explicitView && !!s.videoOnly)));
     relayLayer.hidden = !on;
     var key = on ? s.videoMode + ':' + s.videoId : '';
     if (key === relayKey) return;

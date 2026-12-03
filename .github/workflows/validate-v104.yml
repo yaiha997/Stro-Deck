@@ -23,6 +23,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Network tests failed' }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\test_deck_server.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Authorization tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_ui_controls.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'UI controls failed' }
+          node -e "const fs=require('fs');const s=fs.readFileSync('deck.html','utf8');new Function(s.match(/<script>([\\s\\S]*?)<\\/script>/)[1]);console.log('Browser JavaScript syntax passed')"
+          if ($LASTEXITCODE -ne 0) { throw 'JavaScript syntax failed' }
           powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
       - uses: actions/upload-artifact@v4

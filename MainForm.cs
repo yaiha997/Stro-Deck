@@ -151,7 +151,7 @@ namespace StroDeck
 
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 2000;
-            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) monitorReadout.Text=PcMonitor.Snapshot().Display(); };
+            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); };
             uiTimer.Start();
 
             WatchForShow();
@@ -173,7 +173,8 @@ namespace StroDeck
         Panel workspace, settings;
         UiButton navDeck, navSettings, navVideo, navMonitor, navPlugins, navDevices, navUpdates;
         Panel monitorPanel, pluginPanel, devicePanel, updatePanel;
-        Label monitorReadout, updateStatus;
+        Label[] monitorMetrics;
+        Label updateStatus;
         ReleaseUpdate offeredUpdate;
         Panel videoSettings;
         TextBox videoUrl;
@@ -354,11 +355,25 @@ namespace StroDeck
         Panel BuildMonitor()
         {
             Panel host; FlowLayoutPanel f=FeaturePage(out host,"System overview","Live readings sampled once on your PC. Unsupported sensors display N/A.");
-            monitorReadout=FieldLabel("Waiting for the first sample...");
-            monitorReadout.AutoSize=false; monitorReadout.Width=640; monitorReadout.Height=260;
-            monitorReadout.Font=new Font("Segoe UI",16f); monitorReadout.ForeColor=Fg; f.Controls.Add(monitorReadout);
+            TableLayoutPanel cards=new TableLayoutPanel();cards.ColumnCount=2;cards.RowCount=3;cards.Width=640;cards.Height=330;
+            cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
+            for(int i=0;i<3;i++)cards.RowStyles.Add(new RowStyle(SizeType.Percent,33.333f));
+            string[] names={"CPU","GPU 3D","Memory","System drive","Download","Upload"};
+            monitorMetrics=new Label[names.Length];
+            for(int i=0;i<names.Length;i++){
+                CardPanel card=new CardPanel();card.FillColor=CardBg;card.BackColor=CardBg;card.Dock=DockStyle.Fill;card.Padding=new Padding(14);card.Margin=new Padding(4);
+                Label name=FieldLabel(names[i]);name.Dock=DockStyle.Top;name.Height=26;
+                Label value=FieldLabel("N/A");value.Dock=DockStyle.Fill;value.Font=new Font("Segoe UI",22f,FontStyle.Bold);value.ForeColor=Accent;
+                card.Controls.Add(value);card.Controls.Add(name);cards.Controls.Add(card,i%2,i/2);monitorMetrics[i]=value;
+            }
+            f.Controls.Add(cards);f.Resize+=delegate{cards.Width=Math.Max(240,f.ClientSize.Width-26);};
             f.Controls.Add(MakeButton("Open monitor on display",210,delegate { Process.Start(CurrentUrl()+"?view=monitor"); }));
             return host;
+        }
+        void RefreshMonitorCards()
+        {
+            MonitorSample s=PcMonitor.Snapshot(); double?[] values={s.cpu,s.gpu,s.memory,s.disk,s.receive,s.transmit};
+            for(int i=0;i<values.Length;i++)monitorMetrics[i].Text=values[i].HasValue?values[i].Value.ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+(i<4?"%":" KB/s"):"N/A";
         }
         Panel BuildPlugins()
         {
