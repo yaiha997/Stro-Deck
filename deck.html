@@ -123,7 +123,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 </div>
 
 <section class="pair-panel" id="pairPanel" hidden aria-label="Pair device">
-<div class="pair-shell"><form id="pairForm" class="pair-copy"><div class="pair-kicker">STRO-DECK / SECURE ACCESS</div><h1>Connect your device</h1><p>Enter the 8-digit code in the Windows app. Your session lasts 7 days.</p><input id="pairCode" type="password" inputmode="none" autocomplete="one-time-code" maxlength="8" pattern="[0-9]{8}" placeholder="••••••••" aria-label="8-digit pairing code" required><button id="pairSubmit" type="submit">Pair device</button><p id="pairMessage" role="status" aria-live="polite"></p></form><div class="keypad" id="pairKeys" aria-label="Numeric keypad"><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button><button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button><button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button><button type="button" data-key="clear">Clear</button><button type="button" data-key="0">0</button><button type="button" data-key="back">Delete</button></div></div></section>
+<div class="pair-shell"><form id="pairForm" class="pair-copy"><div class="pair-kicker">STRO-DECK / SECURE ACCESS</div><h1>Connect your device</h1><p>Enter the 4-digit code in the Windows app. Your session lasts 7 days.</p><input id="pairCode" type="password" inputmode="none" autocomplete="one-time-code" maxlength="4" pattern="[0-9]{4}" placeholder="••••" aria-label="4-digit pairing code" required><button id="pairSubmit" type="submit">Pair device</button><p id="pairMessage" role="status" aria-live="polite"></p></form><div class="keypad" id="pairKeys" aria-label="Numeric keypad"><button type="button" data-key="1">1</button><button type="button" data-key="2">2</button><button type="button" data-key="3">3</button><button type="button" data-key="4">4</button><button type="button" data-key="5">5</button><button type="button" data-key="6">6</button><button type="button" data-key="7">7</button><button type="button" data-key="8">8</button><button type="button" data-key="9">9</button><button type="button" data-key="clear">Clear</button><button type="button" data-key="0">0</button><button type="button" data-key="back">Delete</button></div></div></section>
 
 <div id="relayLayer" hidden><video id="relayVideo" autoplay muted playsinline loop preload="auto"></video><div id="relayShade"></div></div>
 <div class="toast" id="toast"></div>
@@ -219,13 +219,13 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
     if (!key || pairingBusy) return;
     if (key === 'clear') pairCode.value = '';
     else if (key === 'back') pairCode.value = pairCode.value.slice(0, -1);
-    else if (pairCode.value.length < 8) pairCode.value += key;
+    else if (pairCode.value.length < 4) pairCode.value += key;
     pairMessage.textContent = '';
   });
-  pairCode.addEventListener('input', function () { pairCode.value = pairCode.value.replace(/[^0-9]/g, '').slice(0,8); });
+  pairCode.addEventListener('input', function () { pairCode.value = pairCode.value.replace(/[^0-9]/g, '').slice(0,4); });
   pairForm.addEventListener('submit', function (event) {
     event.preventDefault();
-    if (pairingBusy || !/^[0-9]{8}$/.test(pairCode.value)) return;
+    if (pairingBusy || !/^[0-9]{4}$/.test(pairCode.value)) return;
     pairingBusy = true; pairSubmit.disabled = true;
     pairMessage.textContent = 'Connecting…';
     fetch('/api/pair', {

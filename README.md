@@ -29,7 +29,7 @@ These are development features pending Windows and browser validation. Signed au
 | --- | --- |
 | Redesigned Windows workspace | Integrated window controls, sidebar, shortcut grid and dedicated tile inspector |
 | Responsive web deck | Lightweight cards, numbered pages, touch navigation and fewer expensive visual effects |
-| Touch pairing | Enter the eight-digit code using the on-screen keypad; no physical keyboard required |
+| Touch pairing | Enter the four-digit code using the on-screen keypad; no physical keyboard required |
 | Silent video backgrounds | Use supported public YouTube, Twitch or direct video URLs; select 360p, 480p or 720p |
 | Fullscreen video mode | Hide the deck and show only video; cached clips loop without audio |
 | Local media relay | The Windows PC prepares media; display devices load it over the LAN |
@@ -53,7 +53,7 @@ Screenshots show the current application with demonstration settings, not a user
 
 1. Download the Windows ZIP from [Releases](https://github.com/yaiha997/Stro-Deck/releases), extract it to a writable folder, and run **Stro-Deck.exe**.
 2. Use the desktop editor to customize your shortcuts. Select **Copy link** and open it on a device connected to the same trusted local network.
-3. Tap a shortcut to pair the browser. Open **Settings** in the Windows app for the eight-digit pairing code; use the on-screen keypad or keyboard.
+3. Tap a shortcut to pair the browser. Open **Settings** in the Windows app for the four-digit pairing code; use the on-screen keypad or keyboard.
 4. If needed, permit the app through Windows Firewall on a **private** network only.
 
 The basic deck requires Windows and .NET Framework 4.x. The optional online video feature requires Python 3 (with the Windows launcher), yt-dlp and FFmpeg on the PC's PATH.
@@ -81,7 +81,7 @@ Open **Video display** in the desktop sidebar, paste a supported public URL, cho
 
 ## Security and privacy
 
-Stro-Deck is intended for a trusted private LAN, not the public internet. The local server uses HTTP, not encrypted HTTPS. Viewing the deck and selected video is available on the LAN; actions require an eight-digit pairing code and session cookie. Do not expose the port through your router. Keep pairing codes, local configurations and server keys private. To revoke paired sessions, quit the app, delete `%LOCALAPPDATA%\Stro-Deck\server.key` and restart.
+Stro-Deck is intended for a trusted private LAN, not the public internet. The local server uses HTTP, not encrypted HTTPS. Viewing the deck and selected video is available on the LAN; actions require an four-digit pairing code and session cookie. Do not expose the port through your router. Keep pairing codes, local configurations and server keys private. After five incorrect pairing attempts across the server, restart the server to generate a fresh four-digit code and allow new pairings. Existing sessions retain their normal expiration. To revoke paired sessions, quit the app, delete `%LOCALAPPDATA%\Stro-Deck\server.key` and restart.
 
 ## Build and test
 

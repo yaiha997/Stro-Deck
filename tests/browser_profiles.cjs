@@ -16,7 +16,7 @@ const server=http.createServer((req,res)=>{
   }
   if(url.pathname==='/api/pair'){
     let body='';req.on('data',d=>body+=d);req.on('end',()=>{
-      if(JSON.parse(body).code!=='12345678')return send(403,{ok:false,msg:'Incorrect code'});
+      if(JSON.parse(body).code!=='0123')return send(403,{ok:false,msg:'Incorrect code'});
       send(200,{ok:true},{'Set-Cookie':'testsession=1; HttpOnly; SameSite=Strict; Path=/'});
     });return;
   }
@@ -44,7 +44,8 @@ const server=http.createServer((req,res)=>{
     assert.equal(await a.locator('.page').first().locator('.tile').count(),8);
     await b.locator('#profileButton').tap();await b.locator('[data-view="monitor"]').tap();
     await b.locator('#pairPanel').waitFor({state:'visible'});
-    for(const n of '12345678')await b.locator('[data-key="'+n+'"]').tap();
+    for(const n of '01239')await b.locator('[data-key="'+n+'"]').tap();
+    assert.equal(await b.locator('#pairCode').inputValue(),'0123');
     await b.locator('#pairSubmit').tap();
     await b.locator('#pairPanel').waitFor({state:'hidden'});
     await b.waitForFunction(()=>document.querySelector('#metric-cpu').textContent==='23.0%');

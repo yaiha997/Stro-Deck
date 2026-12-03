@@ -42,7 +42,7 @@ namespace StroDeck
                 DeckConfig config = new DeckConfig();
                 config.Buttons.Add(new DeckButton { Label = "Test", Action = "test" });
                 server = new DeckServer(port, config, RunTestAction,
-                    Path.Combine(tempDirectory, "server.key"), "12345678");
+                    Path.Combine(tempDirectory, "server.key"), "0123");
                 Assert(server.Start(), "test server starts");
 
                 string origin = "http://127.0.0.1:" + server.Port;
@@ -67,23 +67,23 @@ namespace StroDeck
 
                 Response wrongOrigin = Request(server.Port, "POST", "/api/pair", host,
                     "http://example.invalid:" + server.Port, null, "application/json",
-                    "{\"code\":\"12345678\"}");
+                    "{\"code\":\"0123\"}");
                 Assert(wrongOrigin.Status == 403 && wrongOrigin.Header("Set-Cookie") == null,
                     "pairing from a different origin is rejected");
 
                 Response wrongHost = Request(server.Port, "POST", "/api/pair",
                     "example.invalid:" + server.Port, "http://example.invalid:" + server.Port,
-                    null, "application/json", "{\"code\":\"12345678\"}");
+                    null, "application/json", "{\"code\":\"0123\"}");
                 Assert(wrongHost.Status == 403, "unrecognized Host header is rejected");
 
                 Response wrongLoopbackHost = Request(server.Port, "POST", "/api/pair",
                     "127.0.0.2:" + server.Port, "http://127.0.0.2:" + server.Port,
-                    null, "application/json", "{\"code\":\"12345678\"}");
+                    null, "application/json", "{\"code\":\"0123\"}");
                 Assert(wrongLoopbackHost.Status == 403,
                     "loopback Host must match the request's actual local destination");
 
                 Response pair = Request(server.Port, "POST", "/api/pair", host, origin,
-                    null, "application/json", "{\"code\":\"12345678\"}");
+                    null, "application/json", "{\"code\":\"0123\"}");
                 string cookie = pair.Header("Set-Cookie");
                 Assert(pair.Status == 200 && cookie != null && cookie.Contains("HttpOnly") &&
                     cookie.Contains("SameSite=Strict") && cookie.Contains("Max-Age=604800"),
@@ -108,18 +108,20 @@ namespace StroDeck
 
                 Response localhostPair = Request(server.Port, "POST", "/api/pair",
                     "localhost:" + server.Port, "http://localhost:" + server.Port,
-                    null, "application/json", "{\"code\":\"12345678\"}");
+                    null, "application/json", "{\"code\":\"0123\"}");
                 Assert(localhostPair.Status == 200,
                     "localhost is accepted when the request actually arrives over loopback");
 
-                for (int i = 0; i < 5; i++)
+                Response legacyCode = Request(server.Port, "POST", "/api/pair", host, origin, null, "application/json", "{\"code\":\"00000123\"}");
+                Assert(legacyCode.Status == 403, "eight-digit codes are rejected");
+                for (int i = 0; i < 4; i++)
                 {
                     Response badCode = Request(server.Port, "POST", "/api/pair",
-                        host, origin, null, "application/json", "{\"code\":\"00000000\"}");
+                        host, origin, null, "application/json", "{\"code\":\"9999\"}");
                     Assert(badCode.Status == 403, "invalid pairing code is rejected");
                 }
                 Response exhaustedPairing = Request(server.Port, "POST", "/api/pair",
-                    host, origin, null, "application/json", "{\"code\":\"12345678\"}");
+                    host, origin, null, "application/json", "{\"code\":\"0123\"}");
                 Assert(exhaustedPairing.Status == 403, "pairing attempts are capped per client for the server run");
 
                 Response publicState = Request(server.Port, "GET", "/api/state", host, null,

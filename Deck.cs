@@ -750,6 +750,8 @@ namespace StroDeck
         const string AuthCookie = "strodeck_session";
         const int SessionLifetimeSeconds = 604800;
         const int MaxPairingAttempts = 5;
+        int totalFailedPairingAttempts;
+        const int MaxGlobalPairingAttempts = 5;
 
         static readonly string Stamp = GetStamp();
 
@@ -785,9 +787,13 @@ namespace StroDeck
         static string GeneratePairingCode()
         {
             byte[] bytes = new byte[4];
-            using (RandomNumberGenerator rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
-            uint value = BitConverter.ToUInt32(bytes, 0) % 100000000U;
-            return value.ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
+            uint value;
+            using (RandomNumberGenerator rng = RandomNumberGenerator.Create())
+            {
+                do { rng.GetBytes(bytes); value = BitConverter.ToUInt32(bytes, 0); }
+                while (value >= 4294960000U);
+            }
+            return (value % 10000U).ToString("D4", System.Globalization.CultureInfo.InvariantCulture);
         }
 
         static byte[] LoadOrCreateKey(string path)
@@ -953,11 +959,12 @@ namespace StroDeck
             {
                 int attempts;
                 pairingAttempts.TryGetValue(remoteAddress, out attempts);
-                if (attempts >= MaxPairingAttempts) return false;
+                if (attempts >= MaxPairingAttempts || totalFailedPairingAttempts >= MaxGlobalPairingAttempts) return false;
                 if (failedAttempt)
                 {
                     if (attempts == 0 && pairingAttempts.Count >= 1024) return false;
                     pairingAttempts[remoteAddress] = attempts + 1;
+                    totalFailedPairingAttempts++;
                 }
                 return true;
             }
@@ -1265,7 +1272,7 @@ namespace StroDeck
                         {
                             string remoteAddress = ((IPEndPoint)client.Client.RemoteEndPoint).Address.ToString();
                             string code = JsonString(body, "code");
-                            bool validCode = FixedTimeEquals(code, PairingCode);
+                            bool validCode = code != null && code.Length == 4 && FixedTimeEquals(code, PairingCode);
                             if (!AllowPairingAttempt(remoteAddress, !validCode) || !validCode)
                             {
                                 Send(ns, 403, "application/json; charset=utf-8",
