@@ -4,7 +4,7 @@ $root = $PSScriptRoot
 $executable = Join-Path $root 'Stro-Deck.exe'
 $runtime = Join-Path $root 'System.Runtime.WindowsRuntime.dll'
 $outputDirectory = Join-Path $root 'release'
-$zipPath = Join-Path $outputDirectory 'Stro-Deck-v1.0.3.zip'
+$zipPath = Join-Path $outputDirectory 'Stro-Deck-v1.0.4.zip'
 
 foreach ($required in @(
     $executable,
@@ -23,8 +23,8 @@ foreach ($required in @(
 }
 
 $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($executable).FileVersion
-if ($version -ne '1.0.3.0') {
-    throw "Expected application file version 1.0.3.0, found $version. Build the application first."
+if ($version -ne '1.0.4.0') {
+    throw "Expected application file version 1.0.4.0, found $version. Build the application first."
 }
 
 New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
@@ -32,7 +32,7 @@ if (Test-Path -LiteralPath $zipPath) {
     Remove-Item -LiteralPath $zipPath -Force
 }
 
-$staging = Join-Path $outputDirectory 'Stro-Deck-v1.0.3'
+$staging = Join-Path $outputDirectory 'Stro-Deck-v1.0.4'
 if (Test-Path -LiteralPath $staging) {
     Remove-Item -LiteralPath $staging -Recurse -Force
 }

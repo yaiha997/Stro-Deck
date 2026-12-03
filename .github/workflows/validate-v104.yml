@@ -1,0 +1,32 @@
+name: Validate v1.0.4
+on:
+  push:
+    branches: ['development/v1.0.4']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Build and test
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_network_selection.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Network tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\test_deck_server.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Authorization tests failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File .\package-release.ps1
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Stro-Deck-v1.0.4-validation
+          path: release/Stro-Deck-v1.0.4.zip
+          if-no-files-found: error

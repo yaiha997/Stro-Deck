@@ -50,6 +50,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 @media(max-height:430px) and (min-width:561px){header{height:58px}.viewport{top:58px;bottom:47px}.clock .t{font-size:25px}.date{font-size:9px}.pair-shell{padding:14px;gap:15px}.keypad button{height:40px}.pair-panel h1{font-size:23px}}
 @media(prefers-reduced-motion:reduce){.track{transition:none}}
 #relayLayer{position:fixed;inset:0;z-index:1;pointer-events:none;background:#000}#relayLayer[hidden]{display:none}#relayVideo{width:100%;height:100%;object-fit:cover}#relayShade{position:absolute;inset:0;background:rgba(9,12,17,.28)}body.relay-active .bg-media,body.relay-active .bg-shade{visibility:hidden}body.relay-active .tile{background:rgba(24,28,35,.76)}body.relay-only #relayShade{display:none}body.relay-only header,body.relay-only .viewport,body.relay-only .dots,body.relay-only .page-arrow{visibility:hidden}
+#profileButton{background:#252b34;border:1px solid #414954;color:var(--text);border-radius:10px;padding:9px 12px;font-size:12px;min-height:38px}#profileMenu{position:fixed;top:12px;left:12px;z-index:58;width:min(290px,90vw);background:#1c222b;border:1px solid #495362;border-radius:16px;padding:14px;display:grid;gap:8px}#profileMenu[hidden],#monitorView[hidden]{display:none}#profileMenu button{background:#2b333e;border:1px solid #495362;border-radius:9px;padding:10px;font-size:14px;text-align:left}#monitorView{position:fixed;inset:88px 14px 14px;z-index:4;background:#101216;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(70px,1fr);gap:12px;overflow:auto}#monitorView article{border:1px solid #343a45;border-radius:16px;background:#191d24;padding:16px;display:flex;flex-direction:column;justify-content:center}#monitorView strong{font-size:clamp(20px,5vw,42px);color:#83e4d4}#monitorView small{color:#a0aab9}body.monitor-mode .viewport,body.monitor-mode .dots,body.monitor-mode .page-arrow{visibility:hidden}body.low-mode .player-glow,body.low-mode .bg-media,body.low-mode .bg-shade{display:none}body.low-mode .track{transition:none}body.relay-only #profileButton{visibility:visible;position:fixed;left:12px;top:12px;z-index:56}body.relay-only header{visibility:visible;pointer-events:none}body.relay-only header>*:not(#profileButton){visibility:hidden}body.relay-only #profileButton{pointer-events:auto}body.player-open #monitorView,body.player-open #profileButton{visibility:hidden}body.pairing #monitorView,body.pairing #profileButton{visibility:hidden}
 </style>
 </head>
 <body>
@@ -60,6 +61,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 <div class="offline" id="offline"></div>
 
 <header id="hdr">
+  <button id="profileButton" type="button" aria-label="Display profile">Profile</button>
   <div class="brand">Stro-Deck<small>CONTROL SURFACE</small></div>
   <div class="clockwrap">
     <div class="clock"><span class="t" id="clockTime">--:--</span><span class="ap" id="clockAp"></span></div>
@@ -75,6 +77,8 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   </button>
 </header>
 
+<div id="profileMenu" hidden><strong>Display profile</strong><button type="button" data-view="deck">Deck</button><button type="button" data-view="monitor">PC Monitor</button><button type="button" data-view="video">Video only</button><button type="button" data-view="low">Low power</button><button type="button" id="profileClose">Close</button></div>
+<div id="monitorView" hidden aria-label="System monitor"></div>
 <div class="viewport" id="viewport">
   <div class="track" id="track"></div>
 </div>
@@ -356,13 +360,40 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
 
   /* ---------- render ---------- */
   var lastBg = '';
+  var profileParams=new URLSearchParams(location.search),profileId=(profileParams.get('profile')||'default').slice(0,48);
+  var profileKey='strodeck.view.'+profileId, views=['deck','monitor','video','low'], displayView='deck';
+  try {displayView=localStorage.getItem(profileKey)||profileParams.get('view')||'deck';}catch(e){displayView=profileParams.get('view')||'deck';}
+  if(views.indexOf(displayView)<0)displayView='deck';
+  var profileMenu=document.getElementById('profileMenu'),monitorView=document.getElementById('monitorView'),monitorBusy=false;
+  var metrics=[['CPU','cpu','%'],['GPU 3D','gpu','%'],['Memory','memory','%'],['System drive','disk','%'],['Download','receive',' KB/s'],['Upload','transmit',' KB/s']];
+  metrics.forEach(function(m){var a=document.createElement('article'), l=document.createElement('small'),v=document.createElement('strong');l.textContent=m[0];v.id='metric-'+m[1];v.textContent='N/A';a.appendChild(l);a.appendChild(v);monitorView.appendChild(a);});
+  document.getElementById('profileButton').addEventListener('click',function(){profileMenu.hidden=!profileMenu.hidden;});
+  document.getElementById('profileClose').addEventListener('click',function(){profileMenu.hidden=true;});
+  profileMenu.addEventListener('click',function(e){
+    var v=e.target.getAttribute('data-view');if(views.indexOf(v)<0)return;
+    displayView=v;try{localStorage.setItem(profileKey,v);}catch(e){}
+    profileMenu.hidden=true;applyProfile();if(v==='monitor')loadMonitor();
+  });
+  function applyProfile(){
+    document.body.classList.toggle('monitor-mode',displayView==='monitor');
+    document.body.classList.toggle('low-mode',displayView==='low');
+    monitorView.hidden=displayView!=='monitor';
+    if(state){updateRelay(state);if(displayView==='low'||displayView==='monitor')bgVid.pause();else if(!relayKey&&bgVid.classList.contains('on'))playVideo();}
+  }
+  function loadMonitor(){
+    if(displayView!=='monitor'||document.hidden||monitorBusy||!pairPanel.hidden)return;
+    monitorBusy=true;
+    fetch('/api/monitor',{cache:'no-store'}).then(function(r){if(r.status===403){showPairing('Pair to view PC performance');return null;}if(!r.ok)throw Error();return r.json();}).then(function(s){if(!s)return;metrics.forEach(function(m){var n=s[m[1]];document.getElementById('metric-'+m[1]).textContent=typeof n==='number'&&isFinite(n)?n.toFixed(1)+m[2]:'N/A';});}).catch(function(){metrics.forEach(function(m){document.getElementById('metric-'+m[1]).textContent='Offline';});}).then(function(){monitorBusy=false;});
+  }
+  setInterval(loadMonitor,2000);
+
   var relayLayer = document.getElementById('relayLayer'), relayVideo = document.getElementById('relayVideo');
   var relayKey = '', relayHls = null, relayEpoch = 0;
   function relayPlay() { relayVideo.muted = true; var p = relayVideo.play(); if (p && p.catch) p.catch(function () {}); }
   function updateRelay(s) {
-    var on = s.videoMode === 'vod' || s.videoMode === 'live';
+    var on = displayView !== 'low' && displayView !== 'monitor' && (s.videoMode === 'vod' || s.videoMode === 'live');
     document.body.classList.toggle('relay-active', on);
-    document.body.classList.toggle('relay-only', on && !!s.videoOnly);
+    document.body.classList.toggle('relay-only', on && (displayView === 'video' || !!s.videoOnly));
     relayLayer.hidden = !on;
     var key = on ? s.videoMode + ':' + s.videoId : '';
     if (key === relayKey) return;
@@ -407,9 +438,9 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
   }, 5000);
   function render(s) {
     state = s;
-    updateRelay(s);
+    applyProfile();
     if (lastBg !== (s.bg || '') + '|' + (s.bgpos || '')) {
-      lastBg = (s.bg || '') + '|' + (s.bgpos || ''); applyBackground(s); if (relayKey) bgVid.pause();
+      lastBg = (s.bg || '') + '|' + (s.bgpos || ''); applyBackground(s); if (relayKey || displayView==='low' || displayView==='monitor') bgVid.pause();
     }
     headerEl.className = 'c-' + (s.clock || 'bold');
     clockFormat = s.clockfmt || '24';
@@ -703,7 +734,7 @@ body.player-open header,body.player-open .viewport,body.player-open .dots,body.p
     if (document.fullscreenElement) { document.exitFullscreen(); }
     else if (el.requestFullscreen) { el.requestFullscreen(); }
   });
-  load();
+  applyProfile(); load();
   setInterval(load, 6000);
 })();
 </script>

@@ -48,7 +48,7 @@ namespace StroDeck
         DarkCombo cmbAction, cmbBgPos, cmbClock, cmbClockFmt;
         Button btnColor;
         Button btnToggle;
-        NumericUpDown numCols, numRows, numPages;
+        DarkStepper numCols, numRows, numPages;
         UiCheck chkCastOn;
         System.Windows.Forms.Timer netTimer, uiTimer;
         NotifyIcon tray;
@@ -151,7 +151,7 @@ namespace StroDeck
 
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 2000;
-            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); };
+            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) monitorReadout.Text=PcMonitor.Snapshot().Display(); };
             uiTimer.Start();
 
             WatchForShow();
@@ -171,7 +171,10 @@ namespace StroDeck
         }
 
         Panel workspace, settings;
-        UiButton navDeck, navSettings, navVideo;
+        UiButton navDeck, navSettings, navVideo, navMonitor, navPlugins, navDevices, navUpdates;
+        Panel monitorPanel, pluginPanel, devicePanel, updatePanel;
+        Label monitorReadout, updateStatus;
+        ReleaseUpdate offeredUpdate;
         Panel videoSettings;
         TextBox videoUrl;
         DarkCombo videoQuality, videoMode;
@@ -201,7 +204,8 @@ namespace StroDeck
             root.SetRowSpan(side, 2);
 
             FlowLayoutPanel nav = new FlowLayoutPanel();
-            nav.Dock = DockStyle.Top;
+            nav.Dock = DockStyle.Fill;
+            nav.AutoScroll = true;
             nav.FlowDirection = FlowDirection.TopDown;
             nav.WrapContents = false;
             nav.Height = 500;
@@ -216,9 +220,14 @@ namespace StroDeck
             nav.Controls.Add(sub);
             navDeck = NavButton("Deck editor", delegate { ShowWorkspace(false); });
             navSettings = NavButton("Settings", delegate { ShowWorkspace(true); });
-            nav.Controls.Add(navDeck); nav.Controls.Add(navSettings);
+            nav.Controls.Add(navDeck);
             navVideo = NavButton("Video display", delegate { ShowVideoSettings(); });
             nav.Controls.Add(navVideo);
+            navMonitor = NavButton("PC Monitor", delegate { ShowPage(monitorPanel, navMonitor, "PC Monitor"); });
+            navPlugins = NavButton("Plugin Store", delegate { ShowPage(pluginPanel, navPlugins, "Plugin Store"); });
+            navDevices = NavButton("Device Profiles", delegate { ShowPage(devicePanel, navDevices, "Device Profiles"); });
+            navUpdates = NavButton("Updates", delegate { ShowPage(updatePanel, navUpdates, "Software Update"); });
+            nav.Controls.Add(navMonitor); nav.Controls.Add(navPlugins); nav.Controls.Add(navDevices); nav.Controls.Add(navUpdates); nav.Controls.Add(navSettings);
             Label tools = new Label();
             tools.Text = "QUICK ACTIONS"; tools.ForeColor = Muted; tools.Width = 165; tools.Height = 32;
             tools.Font = sub.Font; nav.Controls.Add(tools);
@@ -285,6 +294,8 @@ namespace StroDeck
             header.Dock = DockStyle.Top; header.Height = 520;
             settings.Controls.Add(header);
             videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
+            monitorPanel = BuildMonitor(); pluginPanel = BuildPlugins(); devicePanel = BuildDevices(); updatePanel = BuildUpdates();
+            foreach (Panel panel in new Panel[] {monitorPanel,pluginPanel,devicePanel,updatePanel}) {panel.Dock=DockStyle.Fill; body.Controls.Add(panel);}
             body.Controls.Add(videoSettings); body.Controls.Add(settings); body.Controls.Add(workspace);
             ShowWorkspace(false);
         }
@@ -292,7 +303,7 @@ namespace StroDeck
         UiButton NavButton(string text, EventHandler action)
         {
             UiButton b = (UiButton)MakeButton(text, 164, action);
-            b.Height = 42; b.Width = 156; b.Margin = new Padding(0, 3, 0, 3); b.Radius = 10; b.Font = new Font("Segoe UI", 10f);
+            b.Height = 36; b.Width = 156; b.Margin = new Padding(0, 2, 0, 2); b.Radius = 10; b.Font = new Font("Segoe UI", 10f);
             b.DrawBorder = false; b.BackColor = Theme.PanelBg;
             b.TextAlign = ContentAlignment.MiddleLeft;
             return b;
@@ -314,27 +325,99 @@ namespace StroDeck
             else { MaximizedBounds = Screen.FromHandle(Handle).WorkingArea; WindowState = FormWindowState.Maximized; }
         }
 
-        void ShowWorkspace(bool showSettings)
+        void ShowPage(Panel target, UiButton selectedNav, string title)
         {
-            videoSettings.Visible = false; settings.Visible = showSettings; workspace.Visible = !showSettings;
-            navVideo.BackColor = Theme.PanelBg; navVideo.ForeColor = Fg; navVideo.Invalidate();
-            heading.Text = showSettings ? "Settings" : "Control center";
-            navDeck.BackColor = showSettings ? Theme.PanelBg : Theme.Hover;
-            navSettings.BackColor = showSettings ? Theme.Hover : Theme.PanelBg;
-            navDeck.ForeColor = showSettings ? Fg : Accent;
-            navSettings.ForeColor = showSettings ? Accent : Fg;
-            navDeck.Invalidate(); navSettings.Invalidate();
+            foreach (Panel p in new Panel[] {workspace,settings,videoSettings,monitorPanel,pluginPanel,devicePanel,updatePanel}) p.Visible = p == target;
+            foreach (UiButton b in new UiButton[] {navDeck,navSettings,navVideo,navMonitor,navPlugins,navDevices,navUpdates})
+            {
+                b.BackColor = b == selectedNav ? Theme.Hover : Theme.PanelBg;
+                b.ForeColor = b == selectedNav ? Accent : Fg; b.Invalidate();
+            }
+            target.BringToFront(); heading.Text=title;
         }
+        void ShowWorkspace(bool showSettings) { ShowPage(showSettings?settings:workspace,showSettings?navSettings:navDeck,showSettings?"Settings":"Control center"); }
+        void ShowVideoSettings() { ShowPage(videoSettings,navVideo,"Video display"); UpdateVideoStatus(); }
 
-        void ShowVideoSettings()
+        FlowLayoutPanel FeaturePage(out Panel host, string title, string detail)
         {
-            workspace.Visible = false; settings.Visible = false; videoSettings.Visible = true;
-            heading.Text = "Video display";
-            navDeck.BackColor = Theme.PanelBg; navDeck.ForeColor = Fg;
-            navSettings.BackColor = Theme.PanelBg; navSettings.ForeColor = Fg;
-            navVideo.BackColor = Theme.Hover; navVideo.ForeColor = Accent;
-            navDeck.Invalidate(); navSettings.Invalidate(); navVideo.Invalidate();
-            UpdateVideoStatus();
+            host = new Panel(); host.Padding = new Padding(12,0,12,12);
+            CardPanel card = new CardPanel(); card.Dock=DockStyle.Fill; card.Padding=new Padding(22);
+            host.Controls.Add(card);
+            FlowLayoutPanel flow = new FlowLayoutPanel(); flow.Dock=DockStyle.Fill;
+            flow.FlowDirection=FlowDirection.TopDown; flow.WrapContents=false; flow.AutoScroll=true;
+            card.Controls.Add(flow);
+            Label h=FieldLabel(title); h.AutoSize=false; h.Width=650; h.Height=40; h.Font=new Font("Segoe UI",18f,FontStyle.Bold); h.ForeColor=Fg; flow.Controls.Add(h);
+            Label d=FieldLabel(detail); d.AutoSize=false; d.Width=650; d.Height=58; flow.Controls.Add(d);
+            flow.Resize+=delegate {h.Width=d.Width=Math.Max(220,flow.ClientSize.Width-26);};
+            return flow;
+        }
+        Panel BuildMonitor()
+        {
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"System overview","Live readings sampled once on your PC. Unsupported sensors display N/A.");
+            monitorReadout=FieldLabel("Waiting for the first sample...");
+            monitorReadout.AutoSize=false; monitorReadout.Width=640; monitorReadout.Height=260;
+            monitorReadout.Font=new Font("Segoe UI",16f); monitorReadout.ForeColor=Fg; f.Controls.Add(monitorReadout);
+            f.Controls.Add(MakeButton("Open monitor on display",210,delegate { Process.Start(CurrentUrl()+"?view=monitor"); }));
+            return host;
+        }
+        Panel BuildPlugins()
+        {
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Curated extensions","Apply a built-in action to the currently selected tile. No third-party scripts are downloaded or executed.");
+            foreach (DeckButton entry in SafeCatalog.Entries())
+            {
+                DeckButton item=entry;
+                UiButton b=(UiButton)MakeButton("Add "+item.Label,260,delegate {
+                    if(selected<0||selected>=cfg.Buttons.Count)return;
+                    if(MessageBox.Show(this,"Replace the selected tile with "+item.Label+"?","Apply extension",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+                    cfg.Buttons[selected]=new DeckButton {Label=item.Label,Icon=item.Icon,Color=item.Color,Action=item.Action,Target=item.Target};
+                    DeckConfig.Save(cfg,configPath); RebuildGrid(); ShowWorkspace(false);
+                });
+                b.Height=42; f.Controls.Add(b);
+            }
+            f.Controls.Add(FieldLabel("To remove an extension, edit its tile and choose No action."));
+            return host;
+        }
+        Panel BuildDevices()
+        {
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Display profiles","Choose a display preset and copy its link. Profiles retain independent view preferences in the browser, while PC shortcuts remain shared.");
+            TextBox name=MakeText(); name.Width=280; name.Text="My display"; f.Controls.Add(name);
+            DarkCombo mode=new DarkCombo(); mode.Width=280; mode.Items.AddRange(new string[] {"Deck","Performance monitor","Video only","Low power"}); mode.SelectedIndex=0; f.Controls.Add(mode);
+            f.Controls.Add(MakeButton("Copy profile link",180,delegate {
+                string n=name.Text.Trim(); if(n.Length==0||n.Length>48){MessageBox.Show(this,"Enter a name of 1 to 48 characters.");return;}
+                string[] views={"deck","monitor","video","low"};
+                Clipboard.SetText(CurrentUrl()+"?profile="+Uri.EscapeDataString(n)+"&view="+views[mode.SelectedIndex]);
+                MessageBox.Show(this,"Profile link copied. Open it on the target display.","Device Profiles");
+            }));
+            f.Controls.Add(FieldLabel("Use the Profile menu on each display to change its view without changing other devices."));
+            return host;
+        }
+        Panel BuildUpdates()
+        {
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Software Update","Check official GitHub releases and download the verified ZIP. Installation remains manual until signed update packages are available.");
+            updateStatus=FieldLabel("Installed: "+ReleaseUpdate.Installed); updateStatus.AutoSize=false; updateStatus.Width=640; updateStatus.Height=95;
+            f.Controls.Add(updateStatus);
+            Button download=MakeButton("Download verified ZIP",210,null); download.Enabled=false;
+            Button check=MakeButton("Check for updates",210,null);
+            check.Click+=delegate {
+                check.Enabled=false; download.Enabled=false; updateStatus.Text="Checking GitHub...";
+                ThreadPool.QueueUserWorkItem(delegate {
+                    ReleaseUpdate result=null; string message;
+                    try {result=ReleaseUpdate.Check();message=result==null?"You have the latest stable version.":"Available: "+result.Tag;}
+                    catch {message="Could not check updates. Try again later.";}
+                    try {BeginInvoke((MethodInvoker)delegate {offeredUpdate=result; updateStatus.Text=message;check.Enabled=true;download.Enabled=result!=null;});}catch{}
+                });
+            };
+            download.Click+=delegate {
+                ReleaseUpdate item=offeredUpdate;if(item==null)return;download.Enabled=false;check.Enabled=false;updateStatus.Text="Downloading and verifying...";
+                ThreadPool.QueueUserWorkItem(delegate {
+                    string path=null,message;
+                    try {path=item.Download();message="Verified ZIP saved in Downloads. Close Stro-Deck before replacing application files; preserve deck-config.txt, icons and backgrounds.";}
+                    catch {message="Download failed or checksum did not match.";}
+                    try {BeginInvoke((MethodInvoker)delegate {updateStatus.Text=message;check.Enabled=true;download.Enabled=true;if(path!=null)Process.Start("explorer.exe","/select,\""+path+"\"");});}catch{}
+                });
+            };
+            f.Controls.Add(check);f.Controls.Add(download);
+            return host;
         }
 
         Panel BuildVideoSettings()
@@ -656,18 +739,18 @@ namespace StroDeck
             return l;
         }
 
-        static NumericUpDown MakeNumber(int value, int min, int max)
+        static DarkStepper MakeNumber(int value, int min, int max)
         {
-            NumericUpDown n = new NumericUpDown();
+            DarkStepper n = new DarkStepper();
             n.Minimum = min;
             n.Maximum = max;
             n.Value = value;
-            n.Width = 46;
-            n.Height = 22;
+            n.Width = 96;
+            n.Height = 34;
             n.Margin = new Padding(0, 4, 8, 0);
             n.BackColor = CardBg;
             n.ForeColor = Fg;
-            n.BorderStyle = BorderStyle.FixedSingle;
+
             return n;
         }
 

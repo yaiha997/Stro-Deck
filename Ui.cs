@@ -274,30 +274,108 @@ namespace StroDeck
         }
     }
 
-    internal class DarkCombo : ComboBox
+    // Entirely managed selector: no native white arrow or Win32 combo popup.
+    internal class DarkCombo : UiButton
     {
+        readonly System.Collections.Generic.List<object> items = new System.Collections.Generic.List<object>();
+        int selected = -1;
+        ContextMenuStrip popup;
+        public event EventHandler SelectedIndexChanged;
+        public System.Collections.Generic.List<object> Items { get { return items; } }
+        public int SelectedIndex
+        {
+            get { return selected; }
+            set {
+                if (value < -1 || value >= items.Count) throw new ArgumentOutOfRangeException("value");
+                if (selected == value) return;
+                selected = value;
+                Text = value < 0 ? "" : Convert.ToString(items[value]);
+                AccessibleDescription = Text;
+                Invalidate();
+                if (SelectedIndexChanged != null) SelectedIndexChanged(this, EventArgs.Empty);
+            }
+        }
         public DarkCombo()
         {
-            DrawMode = DrawMode.OwnerDrawFixed;
-            DropDownStyle = ComboBoxStyle.DropDownList;
-            FlatStyle = FlatStyle.Flat;
-            BackColor = Theme.CardBg;
-            ForeColor = Theme.Fg;
-            ItemHeight = 25;
-            Font = new Font("Segoe UI", 9f);
+            Height = 34; Radius = 10; TextAlign = ContentAlignment.MiddleLeft;
+            BackColor = Theme.CardBg; ForeColor = Theme.Fg;
+            AccessibleRole = AccessibleRole.ComboBox;
+            AccessibleName = "Choose an option";
         }
-
-        protected override void OnDrawItem(DrawItemEventArgs e)
+        protected override void OnPaint(PaintEventArgs e)
         {
-            if (e.Index < 0 || e.Index >= Items.Count) return;
-            bool sel = (e.State & DrawItemState.Selected) == DrawItemState.Selected;
-            Color bg = sel ? Color.FromArgb(34, 66, 70) : Theme.CardBg;
-            using (SolidBrush b = new SolidBrush(bg)) e.Graphics.FillRectangle(b, e.Bounds);
-            Rectangle tr = new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 12, e.Bounds.Height);
-            TextRenderer.DrawText(e.Graphics, Convert.ToString(Items[e.Index]), e.Font, tr,
-                sel ? Theme.Fg : Color.FromArgb(208, 208, 218),
-                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-            e.DrawFocusRectangle();
+            base.OnPaint(e);
+            Rectangle r = new Rectangle(Math.Max(0, Width-30), 3, 26, Math.Max(0, Height-6));
+            using (SolidBrush b = new SolidBrush(Theme.CardBg)) e.Graphics.FillRectangle(b, r);
+            using (Pen p = new Pen(Theme.Muted, 1.5f))
+            {
+                int x = Width-17, y = Height/2;
+                e.Graphics.DrawLines(p, new Point[] { new Point(x-4,y-2), new Point(x,y+2), new Point(x+4,y-2) });
+            }
+        }
+        protected override void OnClick(EventArgs e)
+        {
+            base.OnClick(e);
+            if (popup != null) { popup.Close(); popup.Dispose(); }
+            popup = new ContextMenuStrip();
+            popup.ShowImageMargin = false; popup.ShowCheckMargin = false;
+            popup.BackColor = Theme.CardBg; popup.ForeColor = Theme.Fg;
+            popup.Renderer = new ToolStripProfessionalRenderer(new DarkMenuColors());
+            popup.Font = new Font("Segoe UI", 10f);
+            for (int i = 0; i < items.Count; i++)
+            {
+                int idx = i;
+                ToolStripMenuItem item = new ToolStripMenuItem((i==selected ? "\u2713  " : "    ") + Convert.ToString(items[i]));
+                item.ForeColor = i==selected ? Theme.Accent : Theme.Fg;
+                item.AutoSize = false; item.Size = new Size(Math.Max(Width, 225), 34);
+                item.Click += delegate { SelectedIndex = idx; };
+                popup.Items.Add(item);
+            }
+            popup.Show(this, new Point(0, Height));
+        }
+        protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+        {
+            if (keyData == Keys.Down || keyData == Keys.Up)
+            {
+                if (items.Count > 0) SelectedIndex = Math.Max(0, Math.Min(items.Count-1, selected + (keyData==Keys.Down ? 1 : -1)));
+                return true;
+            }
+            if (keyData == Keys.F4 || keyData == (Keys.Alt | Keys.Down)) { OnClick(EventArgs.Empty); return true; }
+            return base.ProcessCmdKey(ref msg, keyData);
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && popup != null) { popup.Dispose(); popup = null; }
+            base.Dispose(disposing);
+        }
+    }
+
+    internal class DarkStepper : Panel
+    {
+        readonly Label number;
+        int current, min, max;
+        public event EventHandler ValueChanged;
+        public int Minimum { get { return min; } set { min=value; } }
+        public int Maximum { get { return max; } set { max=value; } }
+        public int Value
+        {
+            get { return current; }
+            set {
+                int n=Math.Max(min,Math.Min(max,value));
+                if (current==n) return;
+                current=n; number.Text=n.ToString();
+                if(ValueChanged!=null) ValueChanged(this,EventArgs.Empty);
+            }
+        }
+        public DarkStepper()
+        {
+            max=100; BackColor=Theme.CardBg; Height=34; Width=96;
+            number=new Label(); number.Dock=DockStyle.Fill; number.TextAlign=ContentAlignment.MiddleCenter; number.ForeColor=Theme.Fg; number.Text="0";
+            UiButton minus=new UiButton(); minus.Text="-"; minus.Dock=DockStyle.Left; minus.Width=29; minus.DrawBorder=false;
+            UiButton plus=new UiButton(); plus.Text="+"; plus.Dock=DockStyle.Right; plus.Width=29; plus.DrawBorder=false;
+            minus.AccessibleName="Decrease"; plus.AccessibleName="Increase";
+            minus.Click+=delegate {Value--;}; plus.Click+=delegate {Value++;};
+            Controls.Add(number); Controls.Add(minus); Controls.Add(plus);
         }
     }
 

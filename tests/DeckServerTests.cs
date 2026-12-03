@@ -175,6 +175,11 @@ namespace StroDeck
                 Assert(invalidMedia.Status == 400,
                     "unknown media commands are rejected");
 
+                Response unpairedMonitor = Request(server.Port, "GET", "/api/monitor", host, null, null, null, "");
+                Assert(unpairedMonitor.Status == 403, "monitor requires pairing");
+                Response pairedMonitor = Request(server.Port, "GET", "/api/monitor", host, null, cookiePair, null, "");
+                Assert(pairedMonitor.Status == 200 && pairedMonitor.Body.Contains("\"cpu\"") && pairedMonitor.Body.Contains("\"memory\""), "paired monitor returns numeric or unavailable readings");
+
                 Response pairedNowPlaying = Request(server.Port, "GET", "/api/now", host, null,
                     cookiePair, null, "");
                 Assert(pairedNowPlaying.Status == 200,

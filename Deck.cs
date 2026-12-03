@@ -1237,6 +1237,12 @@ namespace StroDeck
                             SendFile(ns, file, mime, headers.ContainsKey("Range") ? headers["Range"] : null);
                         else Send(ns, 404, "text/plain", Encoding.UTF8.GetBytes("Video is not ready"));
                     }
+                    else if (method == "GET" && path == "/api/monitor")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if (!IsValidSession(token)) Send(ns, 403, "application/json", Encoding.UTF8.GetBytes("{\"ok\":false,\"msg\":\"Pair this browser\"}"));
+                        else Send(ns, 200, "application/json", Encoding.UTF8.GetBytes(PcMonitor.Snapshot().Json()));
+                    }
                     else if (method == "GET" && path == "/api/state")
                     {
                         Send(ns, 200, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(StateJson()));
