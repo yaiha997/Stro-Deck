@@ -730,6 +730,94 @@ namespace StroDeck
         }
     }
 
+    // Session-gated LAN mirror. Sharing and input are opt-in on the Windows PC.
+    internal static class ScreenShare
+    {
+        static readonly object Sync=new object();
+        static DateTime until=DateTime.MinValue, lastFrame=DateTime.MinValue;
+        static bool control;
+        static string display;
+        static byte[] cached;
+        [DllImport("user32.dll")] static extern bool SetCursorPos(int x,int y);
+        [DllImport("user32.dll")] static extern void mouse_event(uint flags,uint dx,uint dy,uint data,UIntPtr extra);
+        [DllImport("user32.dll")] static extern void keybd_event(byte key,byte scan,uint flags,UIntPtr extra);
+        public static void Start(string screen,bool allowInput)
+        {
+            lock(Sync){display=screen;control=allowInput;until=DateTime.UtcNow.AddMinutes(15);cached=null;lastFrame=DateTime.MinValue;}
+        }
+        public static void Stop(){lock(Sync){until=DateTime.MinValue;control=false;cached=null;}}
+        public static bool Active {get{lock(Sync){return DateTime.UtcNow<until;}}}
+        public static bool ControlEnabled {get{lock(Sync){return DateTime.UtcNow<until&&control;}}}
+        static Screen Selected(){foreach(Screen s in Screen.AllScreens)if(s.DeviceName==display)return s;return null;}
+        public static byte[] Frame()
+        {
+            lock(Sync)
+            {
+                if(DateTime.UtcNow>=until)return null;
+                if(cached!=null&&(DateTime.UtcNow-lastFrame).TotalMilliseconds<180)return cached;
+                Screen s=Selected();if(s==null)return null;
+                Rectangle r=s.Bounds;
+                if(r.Width<1||r.Height<1||r.Width>10000||r.Height>10000)return null;
+                try{
+                    using(Bitmap source=new Bitmap(r.Width,r.Height,System.Drawing.Imaging.PixelFormat.Format24bppRgb))
+                    using(Graphics g=Graphics.FromImage(source))
+                    {
+                        g.CopyFromScreen(r.Location,Point.Empty,r.Size);
+                        double ratio=Math.Min(1.0,Math.Min(1280.0/r.Width,720.0/r.Height));
+                        using(Bitmap scaled=new Bitmap(source,new Size(Math.Max(1,(int)(r.Width*ratio)),Math.Max(1,(int)(r.Height*ratio)))))
+                        using(MemoryStream stream=new MemoryStream())
+                        {
+                            System.Drawing.Imaging.ImageCodecInfo jpeg=null;
+                            foreach(System.Drawing.Imaging.ImageCodecInfo c in System.Drawing.Imaging.ImageCodecInfo.GetImageEncoders())if(c.MimeType=="image/jpeg")jpeg=c;
+                            if(jpeg==null)return null;
+                            using(System.Drawing.Imaging.EncoderParameters p=new System.Drawing.Imaging.EncoderParameters(1))
+                            {p.Param[0]=new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality,55L);scaled.Save(stream,jpeg,p);}
+                            cached=stream.ToArray();lastFrame=DateTime.UtcNow;return cached;
+                        }
+                    }
+                }catch{return null;}
+            }
+        }
+        static double Coordinate(Dictionary<string,object> data,string name)
+        {
+            double n;if(!data.ContainsKey(name)||!Double.TryParse(Convert.ToString(data[name],CultureInfo.InvariantCulture),NumberStyles.Float,CultureInfo.InvariantCulture,out n)||Double.IsNaN(n)||Double.IsInfinity(n)||n<0||n>1)throw new ArgumentException("Invalid coordinate");
+            return n;
+        }
+        static void Position(Rectangle r,double x,double y){SetCursorPos(r.Left+(int)(x*(r.Width-1)),r.Top+(int)(y*(r.Height-1)));}
+        public static bool Input(string body)
+        {
+            lock(Sync)
+            {
+                if(!control||DateTime.UtcNow>=until)return false;
+                Screen s=Selected();if(s==null||body.Length>1024)return false;
+                try{
+                    Dictionary<string,object> d=new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string,object>>(body);
+                    string action=Convert.ToString(d["action"]);Rectangle r=s.Bounds;
+                    if(action=="key"){
+                        string key=Convert.ToString(d["key"]);
+                        Dictionary<string,byte> keys=new Dictionary<string,byte>{{"Enter",13},{"Escape",27},{"Backspace",8},{"Tab",9},{"ArrowLeft",37},{"ArrowUp",38},{"ArrowRight",39},{"ArrowDown",40},{"Delete",46},{"Home",36},{"End",35},{"PageUp",33},{"PageDown",34},{" ",32}};
+                        byte k;if(!keys.TryGetValue(key,out k)){
+                            if(key.Length!=1)return false;char ch=Char.ToUpperInvariant(key[0]);if(!((ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')))return false;k=(byte)ch;
+                        }
+                        bool shift=key.Length==1&&Char.IsUpper(key[0]);if(shift)keybd_event(16,0,0,UIntPtr.Zero);
+                        try{keybd_event(k,0,0,UIntPtr.Zero);keybd_event(k,0,2,UIntPtr.Zero);}finally{if(shift)keybd_event(16,0,2,UIntPtr.Zero);}return true;
+                    }
+                    double x=Coordinate(d,"x"),y=Coordinate(d,"y");
+                    if(action=="drag"){
+                        double x2=Coordinate(d,"x2"),y2=Coordinate(d,"y2");Position(r,x,y);mouse_event(2,0,0,0,UIntPtr.Zero);
+                        try{for(int i=1;i<=8;i++){Position(r,x+(x2-x)*i/8,y+(y2-y)*i/8);Thread.Sleep(12);}}finally{mouse_event(4,0,0,0,UIntPtr.Zero);}return true;
+                    }
+                    if(action!="tap"&&action!="right"&&action!="double"&&action!="scrollUp"&&action!="scrollDown")return false;
+                    Position(r,x,y);
+                    if(action=="scrollUp"||action=="scrollDown"){mouse_event(0x800,0,0,unchecked((uint)(action=="scrollUp"?120:-120)),UIntPtr.Zero);return true;}
+                    uint down=action=="right"?8U:2U,up=action=="right"?16U:4U;
+                    mouse_event(down,0,0,0,UIntPtr.Zero);mouse_event(up,0,0,0,UIntPtr.Zero);
+                    if(action=="double"){Thread.Sleep(65);mouse_event(down,0,0,0,UIntPtr.Zero);mouse_event(up,0,0,0,UIntPtr.Zero);}return true;
+                }catch{return false;}
+            }
+        }
+    }
+
     internal class DeckServer
     {
         TcpListener listener;
@@ -1243,6 +1331,24 @@ namespace StroDeck
                         if (VideoRelay.TryFile(path, out file, out mime))
                             SendFile(ns, file, mime, headers.ContainsKey("Range") ? headers["Range"] : null);
                         else Send(ns, 404, "text/plain", Encoding.UTF8.GetBytes("Video is not ready"));
+                    }
+                    else if (method == "GET" && path == "/api/screen/status")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if (!IsValidSession(token)) Send(ns,403,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else Send(ns,200,"application/json",Encoding.UTF8.GetBytes("{\"active\":"+(ScreenShare.Active?"true":"false")+",\"control\":"+(ScreenShare.ControlEnabled?"true":"false")+"}"));
+                    }
+                    else if (method == "GET" && path == "/api/screen/frame")
+                    {
+                        string token = headers.ContainsKey("Cookie") ? CookieValue(headers["Cookie"]) : null;
+                        if (!IsValidSession(token)) Send(ns,403,"text/plain",Encoding.UTF8.GetBytes("Pair this browser"));
+                        else { byte[] frame=ScreenShare.Frame(); if(frame==null)Send(ns,404,"text/plain",Encoding.UTF8.GetBytes("Sharing is off"));else Send(ns,200,"image/jpeg",frame); }
+                    }
+                    else if (method == "POST" && path == "/api/screen/input")
+                    {
+                        if(!IsAuthorizedAction(headers,host,localAddress)||!ScreenShare.ControlEnabled)Send(ns,403,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else if(!headers.ContainsKey("Content-Type")||!headers["Content-Type"].StartsWith("application/json",StringComparison.OrdinalIgnoreCase)||!ScreenShare.Input(body))Send(ns,400,"application/json",Encoding.UTF8.GetBytes("{\"ok\":false}"));
+                        else Send(ns,200,"application/json",Encoding.UTF8.GetBytes("{\"ok\":true}"));
                     }
                     else if (method == "GET" && path == "/api/monitor")
                     {

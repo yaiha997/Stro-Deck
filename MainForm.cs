@@ -153,7 +153,7 @@ namespace StroDeck
 
             uiTimer = new System.Windows.Forms.Timer();
             uiTimer.Interval = 2000;
-            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); };
+            uiTimer.Tick += delegate { UpdateCastStatus(); UpdateVideoStatus(); if(monitorPanel.Visible) RefreshMonitorCards(); if(screenStatus!=null)screenStatus.Text=ScreenShare.Active?(ScreenShare.ControlEnabled?"Sharing active / remote control on":"Sharing active / view only"):"Sharing off"; };
             uiTimer.Start();
             StartUpdateSchedule();
 
@@ -174,7 +174,9 @@ namespace StroDeck
         }
 
         Panel workspace, settings;
-        UiButton navDeck, navSettings, navVideo, navMonitor, navPlugins, navDevices, navUpdates;
+        UiButton navDeck, navSettings, navVideo, navMonitor, navPlugins, navDevices, navUpdates, navScreen;
+        Panel screenPanel;
+        Label screenStatus;
         Panel monitorPanel, pluginPanel, devicePanel, updatePanel;
         Label[] monitorMetrics;
         Label updateStatus;
@@ -233,6 +235,7 @@ namespace StroDeck
             nav.Controls.Add(navDeck);
             navVideo = NavButton("Video display", delegate { ShowVideoSettings(); });
             nav.Controls.Add(navVideo);
+            navScreen=NavButton("Screen Sharing",delegate{ShowPage(screenPanel,navScreen,"Screen Sharing");});nav.Controls.Add(navScreen);
             navMonitor = NavButton("PC Monitor", delegate { ShowPage(monitorPanel, navMonitor, "PC Monitor"); });
             navPlugins = NavButton("Plugin Store", delegate { ShowPage(pluginPanel, navPlugins, "Plugin Store"); });
             navDevices = NavButton("Device Profiles", delegate { ShowPage(devicePanel, navDevices, "Device Profiles"); });
@@ -305,8 +308,9 @@ namespace StroDeck
             settings.Resize += delegate { header.Width = Math.Max(0,settings.ClientSize.Width-SystemInformation.VerticalScrollBarWidth); header.Height = Math.Max(644,settings.ClientSize.Height); };
             settings.Controls.Add(header);
             videoSettings = BuildVideoSettings(); videoSettings.Dock = DockStyle.Fill;
+            screenPanel=BuildScreenSharing();
             monitorPanel = BuildMonitor(); pluginPanel = BuildPlugins(); devicePanel = BuildDevices(); updatePanel = BuildUpdates();
-            foreach (Panel panel in new Panel[] {monitorPanel,pluginPanel,devicePanel,updatePanel}) {panel.Dock=DockStyle.Fill; body.Controls.Add(panel);}
+            foreach (Panel panel in new Panel[] {monitorPanel,pluginPanel,devicePanel,updatePanel,screenPanel}) {panel.Dock=DockStyle.Fill; body.Controls.Add(panel);}
             body.Controls.Add(videoSettings); body.Controls.Add(settings); body.Controls.Add(workspace);
             ShowWorkspace(false);
         }
@@ -338,8 +342,8 @@ namespace StroDeck
 
         void ShowPage(Panel target, UiButton selectedNav, string title)
         {
-            foreach (Panel p in new Panel[] {workspace,settings,videoSettings,monitorPanel,pluginPanel,devicePanel,updatePanel}) p.Visible = p == target;
-            foreach (UiButton b in new UiButton[] {navDeck,navSettings,navVideo,navMonitor,navPlugins,navDevices,navUpdates})
+            foreach (Panel p in new Panel[] {workspace,settings,videoSettings,monitorPanel,pluginPanel,devicePanel,updatePanel,screenPanel}) p.Visible = p == target;
+            foreach (UiButton b in new UiButton[] {navDeck,navSettings,navVideo,navMonitor,navPlugins,navDevices,navUpdates,navScreen})
             {
                 b.BackColor = b == selectedNav ? Theme.Hover : Theme.PanelBg;
                 b.ForeColor = b == selectedNav ? Accent : Fg; b.Invalidate();
@@ -387,6 +391,27 @@ namespace StroDeck
                 child.Anchor=AnchorStyles.Top|AnchorStyles.Left;
                 child.Margin=new Padding(0,3,0,5);
             }
+        }
+        Panel BuildScreenSharing()
+        {
+            Panel host; FlowLayoutPanel f=FeaturePage(out host,"Share your PC screen","Mirror an existing Windows display on a paired device. Sharing expires after 15 minutes and must be enabled again here. Use a trusted private network only.");
+            Label choose=FieldLabel("Select display");choose.Height=24;f.Controls.Add(choose);
+            DarkCombo monitors=new DarkCombo();monitors.Height=40;f.Controls.Add(monitors);
+            Action refresh=delegate {monitors.SelectedIndex=-1;monitors.Items.Clear();foreach(Screen s in Screen.AllScreens)monitors.Items.Add(s.DeviceName+(s.Primary?" (Primary)":"")+"  "+s.Bounds.Width+" x "+s.Bounds.Height);if(monitors.Items.Count>0)monitors.SelectedIndex=0;};
+            refresh();
+            f.Controls.Add(MakeButton("Refresh displays",210,delegate{refresh();}));
+            UiCheck input=new UiCheck();input.Text="Allow remote mouse and keyboard input";input.Height=34;f.Controls.Add(input);
+            Button start=MakeButton("Start sharing for 15 minutes",240,delegate{
+                Screen[] screens=Screen.AllScreens;if(monitors.SelectedIndex<0||monitors.SelectedIndex>=screens.Length)return;
+                if(MessageBox.Show(this,"Paired devices on this LAN can view this screen"+(input.Checked?" and control your PC":"")+". Start sharing for 15 minutes?","Screen Sharing",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+                ScreenShare.Start(screens[monitors.SelectedIndex].DeviceName,input.Checked);screenStatus.Text="Sharing active. Stop at any time.";});
+            start.BackColor=Theme.Accent;start.ForeColor=Bg;((UiButton)start).HoverColor=Theme.AccentSoft;f.Controls.Add(start);
+            f.Controls.Add(MakeButton("Stop sharing",210,delegate{ScreenShare.Stop();screenStatus.Text="Sharing off";}));
+            f.Controls.Add(MakeButton("Copy screen link",210,delegate{Clipboard.SetText(CurrentUrl()+"?view=screen");}));
+            f.Controls.Add(MakeButton("Windows display settings",230,delegate{Process.Start("ms-settings:display");}));
+            screenStatus=FieldLabel("Sharing off");screenStatus.Height=35;f.Controls.Add(screenStatus);
+            Label info=FieldLabel("To extend your desktop, connect a physical or supported virtual display in Windows first, then select it here. This app does not install a virtual display driver. Touch gestures are translated to basic mouse actions.");info.Height=90;f.Controls.Add(info);
+            return host;
         }
         Panel BuildMonitor()
         {
@@ -2082,6 +2107,7 @@ namespace StroDeck
         {
             if (server != null && server.Running)
             {
+                ScreenShare.Stop();
                 server.Stop();
                 if (caster != null) caster.Enabled = false;
                 lblUrl.Text = "Server stopped";
@@ -2169,6 +2195,7 @@ namespace StroDeck
             if (netTimer != null) netTimer.Stop();
             if (uiTimer != null) uiTimer.Stop();
             if (updateTimer != null) {updateTimer.Stop();updateTimer.Dispose();}
+            ScreenShare.Stop();
             VideoRelay.Stop();
             if (caster != null) caster.Stop();
             if (server != null) server.Stop();

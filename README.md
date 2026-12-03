@@ -100,3 +100,7 @@ Use Inno Setup 6 with `build-installer.ps1` for an optional installer. For Googl
 Ideas under consideration: per-device profiles, QR pairing, secure session management, adaptive streaming quality, an import/export wizard, and an optional plugin API. These are planned ideas, not shipped features.
 
 The Windows workspace uses adaptive cards and scrollable settings. Browser profile preferences expose direct choices instead of cycling values.
+
+## Screen Sharing (preview)
+
+Select an existing Windows display and explicitly enable sharing for 15 minutes in the desktop app. Paired browsers can view the low-bandwidth JPEG mirror; remote input is separately opt-in. Stop sharing from the PC at any time. Mouse taps, drags, scroll and basic keyboard keys are supported. No virtual display driver, native multi-touch gestures or encrypted remote desktop are included. Use only on a trusted private LAN.
